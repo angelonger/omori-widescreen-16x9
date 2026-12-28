@@ -1,0 +1,45 @@
+# OMORI Widescreen 16:9 (854×480)
+
+A true **16:9 widescreen** mod for the Steam version of **OMORI** using [OneLoader](https://github.com/rphsoftware/OneLoader).
+
+Instead of stretching 4:3, it expands the rendered viewport horizontally from `640×480` to **`854×480`** (keeping native 480p vertical zoom 1:1) while centering all 4:3 UI, dialogue boxes, cutscenes, menus, and battles cleanly.
+
+## Features
+- **Edge-to-edge 16:9 maps**: tilemaps, parallaxes, weather, WebGL tone filters, fades, and camera center (`Game_Map` / `Game_Player`) expanded to `854×480`.
+- **Fullscreen scaling**: fills 16:9 monitors (e.g., `1920×1080`) edge-to-edge without locking to 2× integer scale.
+- **Windowed mode**: converts 4:3 NW.js window resize requests to 16:9 while keeping vertical height.
+- **Title Screen**: centers the `OMORI` logo/lightbulb, anchors command hints flush top-right, and re-centers command buttons (including wider translated labels such as **OMORI [RUS]**).
+- **Dialogue & cutscenes**:
+  - Centers `Window_Message` (`608px` wide inside the `640×480` safe area).
+  - Reparents `Window_NameBox` into `WindowLayer` so speaker names sit flush left above the message box.
+  - Aligns `Window_MessageFaceBox` (`_faceBoxWindowContainer`) flush right with `Window_Message`.
+  - Centers all `640×480` picture cutscenes (`_pictureContainer`) with a recursive `worldTransform` lock and sets `object-fit: contain` on `.webm` video cutscenes.
+  - Fixes the **RPG Maker MV 1.6.1 `WindowLayer._maskWindow` bug** (`this.x` → `this.y`) that cuts holes into overlapping windows (e.g., `YES/NO` over `Window_Message`).
+- **Battle UI**:
+  - Reparents and scales `640×480` battlebacks onto `_baseSprite` so they fill `0..854 × 0..480` cleanly with no vertical seam or right black bar.
+  - Centers `_battleField` (enemies/effects) and `Sprite_StressBar` (Energy bar), with the 4 party status boxes cleanly anchored in the four corners.
+  - Scales `Sprite_BattleLowHpOverlay` to full width.
+- **Save/Load screen**: centers `Window_OmoriFileCommand` and `Window_OmoriFileInformation`.
+
+## Requirements
+- **OMORI** (Steam)
+- **[OneLoader](https://github.com/rphsoftware/OneLoader) v1.5** (or compatible v1 manifest loader)
+
+## Installation
+1. Install **OneLoader** into your OMORI game directory (`steamapps/common/OMORI/`).
+2. Download `widescreen_16x9.zip` from the [Releases](../../releases) page (or copy the `widescreen_16x9/` folder from this repo) into:
+   ```
+   OMORI/www/mods/widescreen_16x9/
+   ```
+   (Verify `OMORI/www/mods/widescreen_16x9/mod.json` exists directly inside that folder.)
+3. *(Optional)* Change `"width": 640` to `"width": 854` in `OMORI/package.json` and `OMORI/www/package.json` so the initial window starts in 16:9 before boot.
+4. Launch OMORI through Steam. You can toggle the mod anytime under **Options → Mods**.
+
+## Uninstallation
+- Disable **Widescreen 16:9 (854x480)** under **Options → Mods**, or delete `OMORI/www/mods/widescreen_16x9/`.
+- If you edited `package.json`, change `"width": 854` back to `"width": 640`.
+
+## Notes
+- No copyrighted game assets, encrypted `.OMORI` files, or third-party translations are included in this repository.
+- Tested with vanilla Steam OMORI v1.0.8, OneLoader v1.5, and OMORI [RUS] v2.0.0.
+- Licensed under the [MIT License](LICENSE).
