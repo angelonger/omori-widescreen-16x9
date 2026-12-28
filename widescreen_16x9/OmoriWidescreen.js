@@ -1,13 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// True 16:9 widescreen patch (854x480) for OMORI (Steam / RPG Maker MV).
-// - Keeps native 480p vertical height/zoom (1:1 vertical scale with 640x480).
-// - Expands canvas, maps, tilemaps, parallax, weather, tone filters, fades,
-//   and battlebacks to full 854x480 edge-to-edge.
-// - Centers the 640x480 WindowLayer, picture cutscenes, NameBox, FaceBox,
-//   Title logo/buttons, Save/Load menu, battle field, and Energy bar.
-// - Fixes RPG Maker MV 1.6.1 WindowLayer._maskWindow Y-offset bug (this.x -> this.y).
-// - Scales cleanly to fill 16:9 displays edge-to-edge in fullscreen.
+// v1.1.0 — True 16:9 widescreen (854x480) for OMORI (Steam)
 //=============================================================================
 
 (function() {
@@ -20,6 +13,10 @@
     var OFFSET_X      = Math.floor((TARGET_WIDTH - SAFE_WIDTH) / 2); // 107
     var TARGET_ASPECT = TARGET_WIDTH / TARGET_HEIGHT;
     var OLD_ASPECT    = SAFE_WIDTH / SAFE_HEIGHT;
+
+    var OVERLAY_PIC_RE = /(black_screen|white_screen|red_screen|bs_black_screen|dark_overlay|white_overlay|lighting_overlay|perfect_overlay|fear_hands_effect|fear_spiders_effect|fear-water-spotlight|bs_mari_window_overlay|!battle_fear_of_dark|dark_road_path_gradient|photo_shadow|!red_space|fear_hair|vignette|shadow_overlay|dim_overlay)/i;
+    var FEAR_ENEMY_RE  = /!battle_(something|fear)/i;
+    var INDOOR_MAP_RE  = /(house|home|room|interior|bedroom|living|kitchen|bathroom|memory|church|basil.*plea|stay for basil|photo frame)/i;
 
     function shiftWorldTransformX(node, dx) {
         if (!node || !dx) return;
@@ -141,9 +138,7 @@
     var _Graphics_updateVideo = Graphics._updateVideo;
     Graphics._updateVideo = function() {
         _Graphics_updateVideo.call(this);
-        if (this._video && this._video.style) {
-            this._video.style.objectFit = 'contain';
-        }
+        if (this._video && this._video.style) this._video.style.objectFit = 'contain';
     };
 
     var _SceneManager_initGraphics = SceneManager.initGraphics;
@@ -179,7 +174,7 @@
         ensureWidescreenWindow();
     };
 
-    // Fix RPG Maker MV 1.6.1 WindowLayer._maskWindow bug (this.x -> this.y)
+    // Fix RPG Maker MV 1.6.1 bug where rect.y used this.x instead of this.y
     WindowLayer.prototype._maskWindow = function(win, shift) {
         this._windowMask._currentBounds = null;
         this._windowMask.boundsDirty = true;
@@ -195,6 +190,79 @@
     Game_Player.prototype.centerX = function() { return (Graphics.width / $gameMap.tileWidth() - 1) / 2.0; };
     Game_Player.prototype.centerY = function() { return (Graphics.height / $gameMap.tileHeight() - 1) / 2.0; };
 
+    function isCenterRoomMap(map) {
+        if (!map || !map._mapId) return false;
+        if (map.isLoopHorizontal && map.isLoopHorizontal()) return false;
+        if (map.width() < map.screenTileX()) return true;
+        var info = (typeof $dataMapInfos !== 'undefined' && $dataMapInfos) ? $dataMapInfos[map._mapId] : null;
+        return !!(info && info.name && INDOOR_MAP_RE.test(info.name));
+    }
+
+    var _Game_Map_setDisplayPos = Game_Map.prototype.setDisplayPos;
+    Game_Map.prototype.setDisplayPos = function(x, y) {
+        _Game_Map_setDisplayPos.call(this, x, y);
+        if (!this.isLoopHorizontal()) {
+            if (this.width() < this.screenTileX()) {
+                this._displayX = (this.width() - this.screenTileX()) / 2;
+                this._parallaxX = this._displayX;
+            } else if (isCenterRoomMap(this)) {
+                var halfExtra = (this.screenTileX() - SAFE_WIDTH / this.tileWidth()) / 2;
+                var minX = -halfExtra;
+                var maxX = this.width() - this.screenTileX() + halfExtra;
+                this._displayX = x.clamp(minX, maxX);
+                this._parallaxX = this._displayX;
+            }
+        }
+        if (!this.isLoopVertical() && this.height() < this.screenTileY()) {
+            this._displayY = (this.height() - this.screenTileY()) / 2;
+            this._parallaxY = this._displayY;
+        }
+    };
+
+    var _Game_Map_scrollLeft = Game_Map.prototype.scrollLeft;
+    Game_Map.prototype.scrollLeft = function(distance) {
+        if (!this.isLoopHorizontal() && this.width() >= this.screenTileX() && isCenterRoomMap(this)) {
+            var halfExtra = (this.screenTileX() - SAFE_WIDTH / this.tileWidth()) / 2;
+            var lastX = this._displayX;
+            this._displayX = Math.max(this._displayX - distance, -halfExtra);
+            this._parallaxX += this._displayX - lastX;
+            return;
+        }
+        _Game_Map_scrollLeft.call(this, distance);
+    };
+
+    var _Game_Map_scrollRight = Game_Map.prototype.scrollRight;
+    Game_Map.prototype.scrollRight = function(distance) {
+        if (!this.isLoopHorizontal() && this.width() >= this.screenTileX() && isCenterRoomMap(this)) {
+            var halfExtra = (this.screenTileX() - SAFE_WIDTH / this.tileWidth()) / 2;
+            var maxX = this.width() - this.screenTileX() + halfExtra;
+            var lastX = this._displayX;
+            this._displayX = Math.min(this._displayX + distance, maxX);
+            this._parallaxX += this._displayX - lastX;
+            return;
+        }
+        _Game_Map_scrollRight.call(this, distance);
+    };
+
+    var _Spriteset_Map_updateTilemap = Spriteset_Map.prototype.updateTilemap;
+    Spriteset_Map.prototype.updateTilemap = function() {
+        _Spriteset_Map_updateTilemap.call(this);
+        if (this._tilemap && typeof $gameMap !== 'undefined' && $gameMap && !($gameMap.isLoopHorizontal && $gameMap.isLoopHorizontal())) {
+            var mapPxW = $gameMap.width() * $gameMap.tileWidth();
+            if (mapPxW > 0 && mapPxW < TARGET_WIDTH) {
+                var desiredOriginX = $gameMap.displayX() * $gameMap.tileWidth();
+                if (Math.abs(this._tilemap.origin.x - desiredOriginX) > 2) {
+                    this._tilemap.x = Math.round((TARGET_WIDTH - mapPxW) / 2);
+                    this._tilemap.origin.x = 0;
+                } else {
+                    this._tilemap.x = 0;
+                }
+            } else {
+                this._tilemap.x = 0;
+            }
+        }
+    };
+
     var _Scene_Base_createWindowLayer = Scene_Base.prototype.createWindowLayer;
     Scene_Base.prototype.createWindowLayer = function() {
         _Scene_Base_createWindowLayer.call(this);
@@ -203,6 +271,68 @@
             this._windowLayer.y = Math.floor((Graphics.height - Graphics.boxHeight) / 2);
         }
     };
+
+    function fixWideWindowLayer(scene) {
+        if (!scene || !scene._windowLayer || !scene._windowLayer.children) return;
+        var wl = scene._windowLayer;
+        if (wl.__wsExpanded) return;
+        var hasWide = false;
+        for (var i = 0; i < wl.children.length; i++) {
+            var w = wl.children[i];
+            if (w && w.width && w.width > SAFE_WIDTH + 10) {
+                hasWide = true;
+                break;
+            }
+        }
+        if (hasWide) {
+            wl.__wsExpanded = true;
+            wl.x = 0;
+            wl.width = TARGET_WIDTH;
+            for (var j = 0; j < wl.children.length; j++) {
+                var ch = wl.children[j];
+                if (!ch || !ch.width) continue;
+                var cn = (ch.constructor && ch.constructor.name) || '';
+                if (ch.width > SAFE_WIDTH + 10) {
+                    if (cn === 'Window_MenuCommand') ch.x = Math.round((TARGET_WIDTH - ch.width) / 2);
+                } else if (cn === 'Window_Gold') {
+                    ch.x = TARGET_WIDTH - 10 - ch.width;
+                } else if (/Window_(Message|ScrollText|EventItem|NameBox|OmoriNameInputName)|VirtualKeyboard/.test(cn)) {
+                    ch.x += OFFSET_X;
+                }
+            }
+        }
+    }
+
+    function fixMenuScene(scene) {
+        if (!scene) return;
+        fixWideWindowLayer(scene);
+        if (scene._commandWindow) {
+            scene._commandWindow.x = Math.round((TARGET_WIDTH - scene._commandWindow.width) / 2);
+        }
+        if (scene._goldWindow) {
+            scene._goldWindow.x = TARGET_WIDTH - 10 - scene._goldWindow.width;
+        }
+        if (scene._statusWindow && !scene._statusWindow.__wsCentered) {
+            var sw = scene._statusWindow;
+            var minX = Infinity, maxX = -Infinity;
+            if (sw.children) {
+                for (var i = 0; i < sw.children.length; i++) {
+                    var ch = sw.children[i];
+                    if (!ch || !ch.visible || !ch.width || ch.width < 60 || ch.width > 300) continue;
+                    if (ch.x < minX) minX = ch.x;
+                    if (ch.x + ch.width > maxX) maxX = ch.x + ch.width;
+                }
+            }
+            if (isFinite(minX) && isFinite(maxX) && (maxX - minX) > 100 && (maxX - minX) < TARGET_WIDTH) {
+                var center = sw.x + (minX + maxX) / 2;
+                var dx = Math.round(TARGET_WIDTH / 2 - center);
+                if (Math.abs(dx) >= 4 && Math.abs(dx) < 200) {
+                    sw.x += dx;
+                    sw.__wsCentered = true;
+                }
+            }
+        }
+    }
 
     function centerPictureContainers(spriteset) {
         if (!spriteset) return;
@@ -223,6 +353,39 @@
         }
     }
 
+    function isOverlayPicture(pic) {
+        if (!pic || !pic.name) return false;
+        var name = pic.name();
+        if (!name) return false;
+        return OVERLAY_PIC_RE.test(name.split('/').pop());
+    }
+
+    var _Sprite_Picture_updatePosition = Sprite_Picture.prototype.updatePosition;
+    Sprite_Picture.prototype.updatePosition = function() {
+        _Sprite_Picture_updatePosition.call(this);
+        var pic = this.picture && this.picture();
+        if (pic && isOverlayPicture(pic) && this.bitmap && this.bitmap.isReady() && this.bitmap.width > 0 && this.bitmap.width < TARGET_WIDTH) {
+            var parentX = (this.parent && typeof this.parent.x === 'number') ? this.parent.x : 0;
+            if (pic.origin() === 0) {
+                this.x = -parentX;
+                this.y = 0;
+            } else {
+                this.x = TARGET_WIDTH / 2 - parentX;
+                this.y = TARGET_HEIGHT / 2;
+            }
+        }
+    };
+
+    var _Sprite_Picture_updateScale = Sprite_Picture.prototype.updateScale;
+    Sprite_Picture.prototype.updateScale = function() {
+        _Sprite_Picture_updateScale.call(this);
+        var pic = this.picture && this.picture();
+        if (pic && isOverlayPicture(pic) && this.bitmap && this.bitmap.isReady() && this.bitmap.width > 0 && this.bitmap.width < TARGET_WIDTH) {
+            this.scale.x = Math.max(this.scale.x, TARGET_WIDTH / this.bitmap.width);
+            this.scale.y = Math.max(this.scale.y, TARGET_HEIGHT / this.bitmap.height);
+        }
+    };
+
     var _Spriteset_Base_createPictures = Spriteset_Base.prototype.createPictures;
     Spriteset_Base.prototype.createPictures = function() {
         _Spriteset_Base_createPictures.call(this);
@@ -236,9 +399,8 @@
             centerPictureContainers(this);
         } else if (this instanceof Spriteset_Battle) {
             fixBattlebacks(this);
-            if (this._battleField) {
-                lockContainerOffset(this._battleField, OFFSET_X);
-            }
+            fixFearEnemyOverlays(this);
+            if (this._battleField) lockContainerOffset(this._battleField, OFFSET_X);
         }
     };
 
@@ -257,6 +419,7 @@
             spr.y = 0;
             if (spr.anchor) { spr.anchor.x = 0; spr.anchor.y = 0; }
             if (spr.origin) { spr.origin.x = 0; spr.origin.y = 0; }
+            if (spr.tilePosition) { spr.tilePosition.x = 0; spr.tilePosition.y = 0; }
             spr.width  = bw;
             spr.height = bh;
             spr.scale.x = TARGET_WIDTH / bw;
@@ -275,8 +438,67 @@
         }
         if (spriteset._back2Sprite) {
             fixBattlebackSprite(spriteset._back2Sprite, spriteset, bfIdx);
+            bfIdx = spriteset._baseSprite.children.indexOf(spriteset._battleField);
+            if (bfIdx < 0) bfIdx = spriteset._baseSprite.children.length;
+        }
+        // Catch extra Sprite_ImprovedBattleback instances added directly inside _battleField
+        if (spriteset._battleField && spriteset._battleField.children && typeof Sprite_ImprovedBattleback !== 'undefined') {
+            for (var i = spriteset._battleField.children.length - 1; i >= 0; i--) {
+                var ch = spriteset._battleField.children[i];
+                if (ch && ch instanceof Sprite_ImprovedBattleback) {
+                    fixBattlebackSprite(ch, spriteset, bfIdx);
+                    bfIdx = spriteset._baseSprite.children.indexOf(spriteset._battleField);
+                    if (bfIdx < 0) bfIdx = spriteset._baseSprite.children.length;
+                }
+            }
+        }
+        // Keep already-reparented extra Sprite_ImprovedBattleback instances locked on _baseSprite
+        if (spriteset._baseSprite.children && typeof Sprite_ImprovedBattleback !== 'undefined') {
+            for (var k = 0; k < spriteset._baseSprite.children.length; k++) {
+                var bc = spriteset._baseSprite.children[k];
+                if (bc && bc instanceof Sprite_ImprovedBattleback && bc !== spriteset._back1Sprite && bc !== spriteset._back2Sprite) {
+                    fixBattlebackSprite(bc, spriteset, k);
+                }
+            }
         }
     }
+
+    function fixFearEnemyOverlays(spriteset) {
+        if (!spriteset || !spriteset._battleField || !spriteset._battleField.children) return;
+        var bfs = spriteset._battleField.children;
+        for (var i = 0; i < bfs.length; i++) {
+            var b = bfs[i];
+            if (!b || !b.children || !(typeof Sprite_Enemy !== 'undefined' && b instanceof Sprite_Enemy)) continue;
+            for (var j = 0; j < b.children.length; j++) {
+                var ch = b.children[j];
+                if (!ch || !ch.bitmap || !ch.bitmap._url) continue;
+                var fname = '';
+                try { fname = decodeURIComponent(String(ch.bitmap._url)).split('/').pop(); } catch (e) {}
+                if (FEAR_ENEMY_RE.test(fname) && ch.width >= 630 && ch.width <= 650 && ch.height >= 470 && ch.height <= 490) {
+                    var sx = TARGET_WIDTH / ch.width;
+                    if (ch.scale && Math.abs(ch.scale.x - sx) > 0.01) {
+                        ch.scale.x = sx;
+                    }
+                }
+            }
+        }
+    }
+
+    // OMORI attaches enemy Sprite_Damage directly to Scene_Battle (not _battleField at x=+107)
+    var _Sprite_Battler_setupDamagePopup = Sprite_Battler.prototype.setupDamagePopup;
+    Sprite_Battler.prototype.setupDamagePopup = function() {
+        var wasReq = this._battler && this._battler.isDamagePopupRequested && this._battler.isDamagePopupRequested();
+        var prevLen = this._damages ? this._damages.length : 0;
+        _Sprite_Battler_setupDamagePopup.call(this);
+        if (wasReq && this._damages && this._damages.length > prevLen) {
+            var sp = this._damages[this._damages.length - 1];
+            if (sp && sp.parent && sp.parent !== this.parent && this.parent && typeof this.parent.x === 'number' && this.parent.x !== 0) {
+                if (this._battler && this._battler.isEnemy && this._battler.isEnemy()) {
+                    sp.x += this.parent.x;
+                }
+            }
+        }
+    };
 
     var _Spriteset_Map_createParallax = Spriteset_Map.prototype.createParallax;
     Spriteset_Map.prototype.createParallax = function() {
@@ -339,8 +561,7 @@
             }
         }
         if (scene._commandHints) {
-            var hw = scene._commandHints.width || 229;
-            scene._commandHints.x = TARGET_WIDTH - hw;
+            scene._commandHints.x = TARGET_WIDTH - (scene._commandHints.width || 229);
         }
         if (!scene.__wsButtonsCentered) {
             scene.__wsButtonsCentered = true;
@@ -353,8 +574,7 @@
         Scene_OmoriTitleScreen.prototype.refreshCommandHints = function() {
             _Title_refreshCommandHints.call(this);
             if (this._commandHints) {
-                var hw = this._commandHints.width || 229;
-                this._commandHints.x = TARGET_WIDTH - hw;
+                this._commandHints.x = TARGET_WIDTH - (this._commandHints.width || 229);
             }
         };
     }
@@ -372,11 +592,52 @@
         }
     }
 
+    function fixPhotoAlbumScene(scene) {
+        if (!scene) return;
+        // Extend 640x480 trees background seamlessly to 854x480 (origin -107 keeps center pixel-identical)
+        var bg = scene._backgroundSprite;
+        if (bg && bg.bitmap && bg.bitmap.isReady() && bg.bitmap.width > 0 && bg.bitmap.width < TARGET_WIDTH) {
+            if (!bg.__wsTiled && bg.parent) {
+                bg.__wsTiled = true;
+                var ts = new TilingSprite(bg.bitmap);
+                ts.move(0, 0, TARGET_WIDTH, TARGET_HEIGHT);
+                ts.origin.x = -OFFSET_X;
+                ts.origin.y = 0;
+                ts.opacity = bg.opacity;
+                var bgIdx = bg.parent.children.indexOf(bg);
+                bg.parent.addChildAt(ts, bgIdx >= 0 ? bgIdx : 0);
+                bg.visible = false;
+                scene.__wsBgTiling = ts;
+            }
+        }
+        if (scene.__wsBgTiling && bg) {
+            scene.__wsBgTiling.opacity = bg.opacity;
+        }
+        fixDialogueWindows(scene);
+    }
+
     function fixDialogueWindows(scene) {
         if (!scene) return;
         var wl = scene._windowLayer;
         var mw = scene._messageWindow;
-        if (!wl || !mw) return;
+        if (!mw) return;
+        // Scenes like Scene_OmoriPhotoAlbum attach _messageWindow directly to the scene
+        if (!wl || mw.parent === scene) {
+            if (mw.width > 0 && mw.width < TARGET_WIDTH) {
+                var targetMwX = Math.round((TARGET_WIDTH - mw.width) / 2);
+                if (Math.abs(mw.x - targetMwX) >= 2) {
+                    var dx = targetMwX - mw.x;
+                    mw.x = targetMwX;
+                    var nb0 = mw._nameWindow || mw._nameBoxWindow;
+                    if (nb0 && nb0.parent === scene) nb0.x += dx;
+                    if (mw._faceBoxWindowContainer) mw._faceBoxWindowContainer.x += dx;
+                    if (mw._choiceWindow && mw._choiceWindow.parent === scene) mw._choiceWindow.x += dx;
+                    if (mw._numberWindow && mw._numberWindow.parent === scene) mw._numberWindow.x += dx;
+                    if (mw._itemWindow && mw._itemWindow.parent === scene) mw._itemWindow.x += dx;
+                }
+            }
+            return;
+        }
         var nb = mw._nameWindow || mw._nameBoxWindow;
         if (nb && nb.parent === scene) wl.addChild(nb);
         if (scene.children) {
@@ -388,7 +649,7 @@
             }
         }
         if (mw._faceBoxWindowContainer) {
-            var targetX = wl.x + mw.x + mw.width + 2; // 733 -> right edge = 731
+            var targetX = wl.x + mw.x + mw.width + 2;
             if (mw._faceBoxWindowContainer.x !== targetX && mw._faceBoxWindowContainer.x > 750) {
                 mw._faceBoxWindowContainer.x = targetX;
             }
@@ -397,18 +658,19 @@
 
     function fixBattleScene(scene) {
         if (!scene) return;
-        if (scene._stressBar) {
-            scene._stressBar.x = 140 + OFFSET_X; // 247
+        // Keep WindowLayer locked at 107 (OMORI resets it to 0 on battle victory/rewards)
+        if (scene._windowLayer && !scene._windowLayer.__wsExpanded && scene._windowLayer.x !== OFFSET_X) {
+            scene._windowLayer.x = OFFSET_X;
         }
+        if (scene._stressBar) scene._stressBar.x = 140 + OFFSET_X;
         if (scene._lowHpOverlay && scene._lowHpOverlay.bitmap && scene._lowHpOverlay.bitmap.width > 0 && scene._lowHpOverlay.bitmap.width < TARGET_WIDTH) {
             scene._lowHpOverlay.scale.x = TARGET_WIDTH / scene._lowHpOverlay.bitmap.width;
         }
         fixDialogueWindows(scene);
         if (scene._spriteset) {
             fixBattlebacks(scene._spriteset);
-            if (scene._spriteset._battleField) {
-                lockContainerOffset(scene._spriteset._battleField, OFFSET_X);
-            }
+            fixFearEnemyOverlays(scene._spriteset);
+            if (scene._spriteset._battleField) lockContainerOffset(scene._spriteset._battleField, OFFSET_X);
         }
     }
 
@@ -420,10 +682,15 @@
             fixTitleScreen(this);
         } else if (cname === 'Scene_OmoriFile') {
             fixOmoriFileScene(this);
-        } else if (this instanceof Scene_Map) {
-            fixDialogueWindows(this);
+        } else if (cname === 'Scene_Menu') {
+            fixMenuScene(this);
         } else if (cname === 'Scene_Battle') {
             fixBattleScene(this);
+        } else if (cname === 'Scene_OmoriPhotoAlbum') {
+            fixPhotoAlbumScene(this);
+        } else {
+            fixWideWindowLayer(this);
+            fixDialogueWindows(this);
         }
     };
 
@@ -433,10 +700,14 @@
         var cname = (this.constructor && this.constructor.name) || '';
         if (cname === 'Scene_OmoriTitleScreen') {
             fixTitleScreen(this);
-        } else if (this instanceof Scene_Map) {
-            fixDialogueWindows(this);
+        } else if (cname === 'Scene_Menu') {
+            fixMenuScene(this);
         } else if (cname === 'Scene_Battle') {
             fixBattleScene(this);
+        } else if (cname === 'Scene_OmoriPhotoAlbum') {
+            fixPhotoAlbumScene(this);
+        } else {
+            fixDialogueWindows(this);
         }
     };
 })();

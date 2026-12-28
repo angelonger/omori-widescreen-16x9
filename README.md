@@ -16,9 +16,13 @@ Instead of stretching 4:3, it expands the rendered viewport horizontally from `6
   - Centers all `640×480` picture cutscenes (`_pictureContainer`) with a recursive `worldTransform` lock and sets `object-fit: contain` on `.webm` video cutscenes.
   - Fixes the **RPG Maker MV 1.6.1 `WindowLayer._maskWindow` bug** (`this.x` → `this.y`) that cuts holes into overlapping windows (e.g., `YES/NO` over `Window_Message`).
 - **Battle UI**:
-  - Reparents and scales `640×480` battlebacks onto `_baseSprite` so they fill `0..854 × 0..480` cleanly with no vertical seam or right black bar.
-  - Centers `_battleField` (enemies/effects) and `Sprite_StressBar` (Energy bar), with the 4 party status boxes cleanly anchored in the four corners.
-  - Scales `Sprite_BattleLowHpOverlay` to full width.
+  - Reparents and scales `640×480` battlebacks onto `_baseSprite` (including extra `Sprite_ImprovedBattleback` layers inside `_battleField` such as `battleback_bs_fear_heights.png`) so they fill `0..854 × 0..480` cleanly with no vertical seam or right black bar.
+  - Stretches full-screen `640×480` fear/something enemy overlays (`!battle_something*`, `!battle_fear*`) and screen overlay pictures (`dark_overlay`, `black_screen`, etc.) edge-to-edge.
+  - Centers `_battleField` (enemies/effects) and `Sprite_StressBar` (Energy bar), keeps `WindowLayer` centered on victory/rewards (prevents reset to `x = 0`), and aligns enemy damage popups directly over enemies when attached to `Scene_Battle`.
+  - Anchors the 4 party status boxes cleanly in the four corners and scales `Sprite_BattleLowHpOverlay` to full width.
+- **Main Menu (Esc)**: expands `WindowLayer` for wide command bars (so all buttons including **Options** remain visible), aligns `Window_Gold` flush right, and centers party status cards.
+- **Photo Album**: extends the `640×480` trees background seamlessly to `854×480` via `TilingSprite` (`origin.x = -107`) and keeps direct-attached dialogue windows centered every frame.
+- **Indoor & small maps**: centers maps narrower than `854px` and allows `-107px` camera centering margin on indoor/multi-room maps (houses, interiors, memories, churches, photo frames) so rooms/doors stay centered instead of hugging the left edge.
 - **Save/Load screen**: centers `Window_OmoriFileCommand` and `Window_OmoriFileInformation`.
 
 ## Requirements
