@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.8-exp (branch exp/map-edge-extension) — fix battle_run escape black bars above _windowLayer ($gameScreen.picture(92) + full scene scan, native crisp quality!)
+// v1.5.9-exp (branch exp/map-edge-extension) — dynamic lockstep battle_run bars, fix Gameover YES/NO centering, fix OmoMenuHelp width & per-frame x lock
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -767,9 +767,20 @@
                 continue;
             }
             if (cn === 'Window_OmoMenuItemConfirmation' || cn === 'Window_OmoMenuItemCategory' ||
-                cn === 'Window_OmoMenuActorSkillEquip' || cn === 'Window_OmoMenuActorEquip' ||
-                cn === 'Window_OmoMenuHelp') {
+                cn === 'Window_OmoMenuActorSkillEquip' || cn === 'Window_OmoMenuActorEquip') {
                 c.x = 10 + OFFSET_X;
+                continue;
+            }
+            if (cn === 'Window_OmoMenuHelp') {
+                // Shift ONCE (not reused from Scene_Menu!), and cap Skill/Equip help width (Graphics.width - 175 = 679 -> 465!)
+                if (!c.__wsOmoShifted) {
+                    c.__wsOmoShifted = true;
+                    c.x += OFFSET_X;
+                }
+                var sname = (scene.constructor && scene.constructor.name) || '';
+                if ((sname === 'Scene_OmoMenuSkill' || sname === 'Scene_OmoMenuEquip') && c.width > (SAFE_WIDTH - 175)) {
+                    c.width = SAFE_WIDTH - 175;
+                }
                 continue;
             }
             if (cn === 'Window_OmoMenuItemTrashPromptWindow' || cn === 'Window_OmoMenuSkillEquipControl' ||
@@ -1473,17 +1484,32 @@
     function fixGameoverScene(scene) {
         if (!scene) return;
         if (scene._backSprite && scene._backSprite.bitmap && scene._backSprite.bitmap.width > 0 && scene._backSprite.bitmap.width < TARGET_WIDTH) {
+            if (scene._backSprite.anchor) scene._backSprite.anchor.set(0, 0);
+            scene._backSprite.x = 0;
+            scene._backSprite.y = 0;
             scene._backSprite.scale.x = TARGET_WIDTH / scene._backSprite.bitmap.width;
             scene._backSprite.scale.y = TARGET_HEIGHT / scene._backSprite.bitmap.height;
+        }
+        if (scene._retryQuestion && !scene._retryQuestion.__wsGoFixed) {
+            scene._retryQuestion.__wsGoFixed = true;
+            scene._retryQuestion.x = Math.round((TARGET_WIDTH - scene._retryQuestion.width) / 2);
         }
         if (!scene.children) return;
         for (var i = 0; i < scene.children.length; i++) {
             var c = scene.children[i];
             if (!c || c.__wsGoFixed) continue;
             var cn = (c.constructor && c.constructor.name) || '';
-            if (/^Window_/i.test(cn) && c.width > 0 && c.width <= SAFE_WIDTH && c.x < 220) {
+            if (/^Window_/i.test(cn) && c.width > 0 && c.width <= SAFE_WIDTH) {
                 c.__wsGoFixed = true;
-                c.x = Math.round((TARGET_WIDTH - c.width) / 2);
+                if (c === scene._retryQuestion || c.width >= 400) {
+                    c.x = Math.round((TARGET_WIDTH - c.width) / 2);
+                } else {
+                    // YES (x=246) / NO (x=346) retry buttons were designed in 640px coordinates -> shift by +107!
+                    c.x += OFFSET_X;
+                }
+            } else if (cn === 'Sprite' && c.bitmap && c.bitmap.width === SAFE_WIDTH && c.bitmap.height === SAFE_HEIGHT && c !== scene._backSprite) {
+                c.__wsGoFixed = true;
+                c.x = OFFSET_X;
             }
         }
     }
@@ -1581,13 +1607,22 @@
             };
             scanRun(scene);
         }
-        var showBars = runVisible && runOpacity > 0;
-        // Keep bars ABOVE _spriteset AND _windowLayer (just below _fadeSprite) so neither battleback nor edge cards show on x=0..108 / 746..854!
+        // Compute exact left/right edges of battle_run (640x480 origin=1 centered at x=427) during zoom 800% -> 100%!
+        // Side bars stay 0px wide until battle_run's real edge moves inside [0..854], then glide inward in exact lockstep!
+        var scaleX = 1;
+        if (runPic && typeof runPic.scaleX === 'function') scaleX = Math.abs(runPic.scaleX()) / 100;
+        var halfDrawW = (SAFE_WIDTH / 2) * scaleX; // 320 * scale
+        var edgeL = (TARGET_WIDTH / 2) - halfDrawW; // 427 - 320*s (negative while wider than 854!)
+        var edgeR = (TARGET_WIDTH / 2) + halfDrawW; // 427 + 320*s
+        var barL = edgeL > 0 ? Math.min(TARGET_WIDTH, Math.ceil(edgeL) + 2) : 0;
+        var barR = edgeR < TARGET_WIDTH ? Math.min(TARGET_WIDTH, Math.ceil(TARGET_WIDTH - edgeR) + 2) : 0;
+        var showBars = runVisible && runOpacity > 0 && (barL > 0 || barR > 0);
+        // Keep bars ABOVE _spriteset AND _windowLayer (just below _fadeSprite) so neither battleback nor edge cards show!
         if (!scene.__wsEscLeft && showBars) {
-            var bmp = new Bitmap(OFFSET_X + 2, TARGET_HEIGHT);
+            var bmp = new Bitmap(1, 1);
             bmp.fillAll('#000000');
             var l = new Sprite(bmp); l.x = 0; l.y = 0;
-            var r = new Sprite(bmp); r.x = TARGET_WIDTH - OFFSET_X - 2; r.y = 0;
+            var r = new Sprite(bmp); r.y = 0;
             var fadeIdx = scene._fadeSprite ? scene.children.indexOf(scene._fadeSprite) : -1;
             var insertAt = fadeIdx >= 0 ? fadeIdx : scene.children.length;
             scene.addChildAt(l, insertAt);
@@ -1596,23 +1631,21 @@
             scene.__wsEscRight = r;
         }
         if (scene.__wsEscLeft) {
-            // Re-ensure z-order stays above _windowLayer and below _fadeSprite
-            var fadeIdx2 = scene._fadeSprite ? scene.children.indexOf(scene._fadeSprite) : -1;
-            if (showBars && fadeIdx2 > 0) {
-                var curIdx = scene.children.indexOf(scene.__wsEscRight);
-                if (curIdx >= 0 && curIdx < fadeIdx2 - 1) {
-                    scene.addChildAt(scene.__wsEscLeft, fadeIdx2 - 1);
-                    scene.addChildAt(scene.__wsEscRight, fadeIdx2 - 1);
-                }
+            scene.__wsEscLeft.visible = showBars && barL > 0;
+            scene.__wsEscRight.visible = showBars && barR > 0;
+            if (showBars) {
+                scene.__wsEscLeft.x = 0;
+                scene.__wsEscLeft.scale.x = barL;
+                scene.__wsEscLeft.scale.y = TARGET_HEIGHT;
+                scene.__wsEscLeft.opacity = Math.round(Math.min(255, runOpacity));
+                scene.__wsEscRight.x = TARGET_WIDTH - barR;
+                scene.__wsEscRight.scale.x = barR;
+                scene.__wsEscRight.scale.y = TARGET_HEIGHT;
+                scene.__wsEscRight.opacity = Math.round(Math.min(255, runOpacity));
             }
-            scene.__wsEscLeft.visible = showBars;
-            scene.__wsEscRight.visible = showBars;
-            scene.__wsEscLeft.opacity = Math.round(Math.min(255, runOpacity));
-            scene.__wsEscRight.opacity = Math.round(Math.min(255, runOpacity));
-            if (showBars && runOpacity >= 120 && !_escLogged) {
+            if (showBars && runOpacity >= 200 && !_escLogged) {
                 _escLogged = true;
-                logLine('ESC_BARS op=' + Math.round(runOpacity) + ' sc=' + (runPic ? (runPic.scaleX() + 'x' + runPic.scaleY()) : '?') +
-                    ' lIdx=' + scene.children.indexOf(scene.__wsEscLeft) + ' fadeIdx=' + fadeIdx2 + ' tot=' + scene.children.length);
+                logLine('ESC_BARS op=' + Math.round(runOpacity) + ' sc=' + scaleX.toFixed(2) + ' barL=' + barL + ' barR=' + barR);
             }
         }
     }
