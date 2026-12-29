@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.12-exp (branch exp/map-edge-extension) — stop clamping Skill/Equip Help c.width every frame (caused exit freeze!), keep x=282 + dump Skill/Equip cancel/help methods
+// v1.5.13-exp (branch exp/map-edge-extension) — set Skill/Equip Help & List width=455 cleanly via showHelp/showInfo/createHelp (right border at 737!) + trace X cancel softlock
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -338,6 +338,15 @@
                     }
                 } catch (e) {}
                 // Photo Album full methods (#9 Faraway captions!)
+                if (typeof Scene_OmoMenuBase !== 'undefined') {
+                    var smbKeys = Object.getOwnPropertyNames(Scene_OmoMenuBase.prototype);
+                    logLine('OmoMenuBase.proto: ' + smbKeys.join(', '));
+                    smbKeys.forEach(function(k) {
+                        if (/help|info|queue|wait|show|hide|move/i.test(k)) {
+                            lf('MenuBase.' + k, Scene_OmoMenuBase.prototype[k]);
+                        }
+                    });
+                }
                 if (typeof Scene_OmoMenuSkill !== 'undefined') {
                     var skKeys = Object.getOwnPropertyNames(Scene_OmoMenuSkill.prototype);
                     logLine('OmoMenuSkill.proto: ' + skKeys.join(', '));
@@ -572,6 +581,7 @@
     Scene_Boot.prototype.start = function() {
         _Scene_Boot_start.call(this);
         enforceDimensions();
+        patchOmoSkillEquipWidths();
         ensureWidescreenWindow();
     };
 
@@ -754,11 +764,68 @@
         }
     };
 
+    // Patch Skill & Equip target Help/List widths cleanly (455px = 630 - 175) so right white border sits at x=737 (117px symmetric margin)!
+    function patchOmoSkillEquipWidths() {
+        function wrapWithWidth(proto, name, targetGW) {
+            if (!proto || typeof proto[name] !== 'function' || proto[name].__wsPatched) return;
+            var orig = proto[name];
+            var wrapped = function() {
+                var savedW = Graphics._width;
+                var savedBox = Graphics.boxWidth;
+                try {
+                    if (this && (this.constructor.name === 'Scene_OmoMenuSkill' || this.constructor.name === 'Scene_OmoMenuEquip')) {
+                        Graphics._width = targetGW;
+                    }
+                    return orig.apply(this, arguments);
+                } finally {
+                    Graphics._width = savedW;
+                    Graphics.boxWidth = savedBox;
+                }
+            };
+            wrapped.__wsPatched = true;
+            proto[name] = wrapped;
+        }
+        if (typeof Scene_OmoMenuSkill !== 'undefined') {
+            wrapWithWidth(Scene_OmoMenuSkill.prototype, 'createHelpWindow', SAFE_WIDTH - 10); // 630 - 175 = 455!
+            wrapWithWidth(Scene_OmoMenuSkill.prototype, 'showSkillListWindow', SAFE_WIDTH - 10);
+            if (typeof Scene_OmoMenuSkill.prototype.onActorEquipSkillWindowCancel === 'function' && !Scene_OmoMenuSkill.prototype.onActorEquipSkillWindowCancel.__wsTraced) {
+                var origCancel = Scene_OmoMenuSkill.prototype.onActorEquipSkillWindowCancel;
+                var tracedCancel = function() {
+                    logLine('SKILL_CANCEL_START q=' + (this._queue ? this._queue.length : '?') + ' wm=' + this._waitMode +
+                        ' stAct=' + (this._statusWindow ? this._statusWindow.active : '?') +
+                        ' eqAct=' + (this._actorSkillEquipWindow ? this._actorSkillEquipWindow.active : '?') +
+                        ' lsAct=' + (this._actorSkillListWindow ? this._actorSkillListWindow.active : '?'));
+                    try {
+                        var ret = origCancel.apply(this, arguments);
+                        logLine('SKILL_CANCEL_END q=' + (this._queue ? this._queue.length : '?') + ' wm=' + this._waitMode +
+                            ' stAct=' + (this._statusWindow ? this._statusWindow.active : '?') +
+                            ' eqAct=' + (this._actorSkillEquipWindow ? this._actorSkillEquipWindow.active : '?'));
+                        return ret;
+                    } catch (e) {
+                        logLine('SKILL_CANCEL_ERR: ' + e + ' | ' + String((e && e.stack) || '').replace(/\s+/g, ' ').slice(0, 300));
+                        throw e;
+                    }
+                };
+                tracedCancel.__wsTraced = true;
+                Scene_OmoMenuSkill.prototype.onActorEquipSkillWindowCancel = tracedCancel;
+            }
+        }
+        if (typeof Scene_OmoMenuEquip !== 'undefined') {
+            wrapWithWidth(Scene_OmoMenuEquip.prototype, 'createHelpWindow', SAFE_WIDTH - 10);
+            wrapWithWidth(Scene_OmoMenuEquip.prototype, 'showEquipItemListWindow', SAFE_WIDTH - 10);
+        }
+        if (typeof Scene_OmoMenuBase !== 'undefined') {
+            wrapWithWidth(Scene_OmoMenuBase.prototype, 'showHelpWindow', SAFE_WIDTH - 10);
+            wrapWithWidth(Scene_OmoMenuBase.prototype, 'showInfoWindow', SAFE_WIDTH - 10);
+        }
+    }
+
     // Center ALL Omo sub-menu scenes (Item, Skill, Equip, Options) idempotently!
     // NOTE: Scene_Menu.onPersonalOk REUSES _commandWindow and _statusWindow (Window_OmoMainMenuPartyStatus),
     // which are ALREADY at x=10 and x=107. Using += OFFSET_X double-shifted them to x=214 (#3 bug!).
     function fixOmoSubMenuScene(scene) {
         if (!scene || !scene.children) return;
+        patchOmoSkillEquipWidths();
         for (var i = 0; i < scene.children.length; i++) {
             var c = scene.children[i];
             if (!c) continue;
@@ -783,8 +850,7 @@
             if (cn === 'Window_OmoMenuHelp') {
                 var sname = (scene.constructor && scene.constructor.name) || '';
                 if (sname === 'Scene_OmoMenuSkill' || sname === 'Scene_OmoMenuEquip') {
-                    // Actor card sits at 117..272 (10+107 .. 165+107); leave crisp 10px gap -> x=282.
-                    // Do NOT clamp c.width every frame (causes Skill/Equip animation exit freeze!).
+                    // Actor card sits at 117..272; leave crisp 10px gap -> 282..737 (w=455 via patchOmoSkillEquipWidths!)
                     c.x = 175 + OFFSET_X;
                 } else if (!c.__wsOmoShifted) {
                     c.__wsOmoShifted = true;
@@ -793,7 +859,6 @@
                 continue;
             }
             if (cn === 'Window_OmoMenuActorSkillList' || cn === 'Window_OmoMenuActorEquipItem') {
-                // Keep Skill/Equip list aligned with Help at x=282 (10px gap from ActorSkillEquip). Do NOT clamp width every frame.
                 c.x = c.width > 0 ? (175 + OFFSET_X) : OFFSET_X;
                 continue;
             }
