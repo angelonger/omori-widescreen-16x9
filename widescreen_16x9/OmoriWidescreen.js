@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.10-exp (branch exp/map-edge-extension) — fix Skill/Equip Window_OmoMenuHelp x=272 (165+107) flush right of actor card (117..272)
+// v1.5.11-exp (branch exp/map-edge-extension) — center Scene_Battle _helpWindow & _logWindow (fixes double top box at x=142 vs 247!)
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -1656,6 +1656,15 @@
         }
     }
 
+    var _battleHelpLogged = false;
+    function centerBattleTopWindow(win, scene) {
+        if (!win || !win.width || win.width <= 0 || win.width >= TARGET_WIDTH) return;
+        var p = win.parent;
+        var px = (p && p !== scene && typeof p.x === 'number') ? p.x : 0;
+        var targetLocalX = Math.round((TARGET_WIDTH - win.width) / 2) - px;
+        if (Math.abs(win.x - targetLocalX) >= 1) win.x = targetLocalX;
+    }
+
     function fixBattleScene(scene) {
         if (!scene) return;
         if (scene._windowLayer && !scene._windowLayer.__wsExpanded && scene._windowLayer.x !== OFFSET_X) {
@@ -1664,6 +1673,15 @@
         if (scene._stressBar) scene._stressBar.x = 140 + OFFSET_X;
         if (scene._lowHpOverlay && scene._lowHpOverlay.bitmap && scene._lowHpOverlay.bitmap.width > 0 && scene._lowHpOverlay.bitmap.width < TARGET_WIDTH) {
             scene._lowHpOverlay.scale.x = TARGET_WIDTH / scene._lowHpOverlay.bitmap.width;
+        }
+        // Fix double top box in battle: center both _helpWindow (was at 142!) and _logWindow (at 247!) on x=427
+        centerBattleTopWindow(scene._helpWindow, scene);
+        centerBattleTopWindow(scene._logWindow, scene);
+        if (!_battleHelpLogged && scene._helpWindow && scene._helpWindow.visible) {
+            _battleHelpLogged = true;
+            logLine('BATTLE_HELP help=' + describeObj(scene._helpWindow) + ' p=' + (scene._helpWindow.parent ? scene._helpWindow.parent.constructor.name : '?') +
+                ' | log=' + describeObj(scene._logWindow) + ' p=' + (scene._logWindow && scene._logWindow.parent ? scene._logWindow.parent.constructor.name : '?') +
+                ' | skill=' + describeObj(scene._skillWindow) + ' | item=' + describeObj(scene._itemWindow));
         }
         fixFullScreenTransitionSprites(scene);
         updateBattleEscapePillarbox(scene);
