@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.9-exp (branch exp/map-edge-extension) — dynamic lockstep battle_run bars, fix Gameover YES/NO centering, fix OmoMenuHelp width & per-frame x lock
+// v1.5.10-exp (branch exp/map-edge-extension) — fix Skill/Equip Window_OmoMenuHelp x=272 (165+107) flush right of actor card (117..272)
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -772,14 +772,24 @@
                 continue;
             }
             if (cn === 'Window_OmoMenuHelp') {
-                // Shift ONCE (not reused from Scene_Menu!), and cap Skill/Equip help width (Graphics.width - 175 = 679 -> 465!)
-                if (!c.__wsOmoShifted) {
+                var sname = (scene.constructor && scene.constructor.name) || '';
+                if (sname === 'Scene_OmoMenuSkill' || sname === 'Scene_OmoMenuEquip') {
+                    // Actor card sits at 117..272 (10+107 .. 165+107); lock Help right next to it (272..737, exact center 427!)
+                    c.x = 165 + OFFSET_X;
+                    if (c.width > (SAFE_WIDTH - 175)) c.width = SAFE_WIDTH - 175;
+                } else if (!c.__wsOmoShifted) {
                     c.__wsOmoShifted = true;
                     c.x += OFFSET_X;
                 }
-                var sname = (scene.constructor && scene.constructor.name) || '';
-                if ((sname === 'Scene_OmoMenuSkill' || sname === 'Scene_OmoMenuEquip') && c.width > (SAFE_WIDTH - 175)) {
-                    c.width = SAFE_WIDTH - 175;
+                continue;
+            }
+            if (cn === 'Window_OmoMenuActorSkillList' || cn === 'Window_OmoMenuActorEquipItem') {
+                // Keep Skill/Equip list flush right of ActorSkillEquip (117..272) at 272..737 when open
+                if (c.width > 0) {
+                    c.x = 165 + OFFSET_X;
+                    if (c.width > (SAFE_WIDTH - 175)) c.width = SAFE_WIDTH - 175;
+                } else {
+                    c.x = OFFSET_X;
                 }
                 continue;
             }
@@ -790,10 +800,6 @@
             }
             if (cn === 'Window_OmoMenuItemList') {
                 c.x = 394 + OFFSET_X;
-                continue;
-            }
-            if (cn === 'Window_OmoMenuActorSkillList' || cn === 'Window_OmoMenuActorEquipItem') {
-                c.x = OFFSET_X;
                 continue;
             }
             if (/^Window_OmoMenu(Item|Skill|Equip|Actor)/i.test(cn) && !c.__wsOmoShifted && c.width <= SAFE_WIDTH + 10) {
