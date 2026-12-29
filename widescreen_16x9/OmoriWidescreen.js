@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.1-exp (branch exp/map-edge-extension) — zero-shift runtime TiledTilemap edge extension for narrow maps
+// v1.5.2-exp (branch exp/map-edge-extension) — fix lighting_overlay 640px painted region (scaleX=854/640) + hide Space_parallax past wide centered room borders
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -884,20 +884,27 @@
         return false;
     }
 
-    function widenOverlayFrame(spr, pic) {
+    // lighting_overlay.png is 1920x960, BUT only [0..640] (or the current 640px frame) has painted lighting!
+    // Widening frame.width to 854 still left [640..854] empty/dark (verified on BASIL'S MEADOW screenshot!).
+    // Fix: keep frame.width at its painted 640px width and scale X smoothly to fill 854px (1.334x).
+    var _litAlphaLogged = false;
+    function stretchWideOverlayFrame(spr, pic) {
         if (!spr || !pic || !spr.bitmap || !spr.bitmap.isReady()) return;
         if (!isOverlayPicture(pic, spr)) return;
-        var bw = spr.bitmap.width, bh = spr.bitmap.height;
+        var bw = spr.bitmap.width;
         if (bw < TARGET_WIDTH || !spr._frame) return;
-        var fx = spr._frame.x || 0, fy = spr._frame.y || 0;
-        var fw = spr._frame.width || 0, fh = spr._frame.height || bh;
+        var fw = spr._frame.width || 0;
+        if (!_litAlphaLogged && typeof spr.bitmap.getAlphaPixel === 'function' && /lighting_overlay/i.test(pic.name ? pic.name() : '')) {
+            _litAlphaLogged = true;
+            try {
+                logLine('LIGHT_ALPHA bmp=' + bw + 'x' + spr.bitmap.height + ' frame=' + spr._frame.x + ',' + spr._frame.y + ',' + fw + ',' + spr._frame.height +
+                    ' a(100)=' + spr.bitmap.getAlphaPixel(100, 100) + ' a(600)=' + spr.bitmap.getAlphaPixel(600, 100) +
+                    ' a(700)=' + spr.bitmap.getAlphaPixel(700, 100) + ' a(800)=' + spr.bitmap.getAlphaPixel(800, 100) +
+                    ' px(100)=' + spr.bitmap.getPixel(100, 100) + ' px(700)=' + spr.bitmap.getPixel(700, 100));
+            } catch (e) {}
+        }
         if (fw >= 600 && fw < TARGET_WIDTH) {
-            var newFw = TARGET_WIDTH;
-            var newFx = fx;
-            if (newFx + newFw > bw) newFx = Math.max(0, bw - newFw);
-            if (newFx !== fx || newFw !== fw) {
-                spr.setFrame(newFx, fy, Math.min(newFw, bw - newFx), fh);
-            }
+            spr.scale.x = Math.max(spr.scale.x, TARGET_WIDTH / fw);
         }
     }
 
@@ -938,24 +945,14 @@
         _Sprite_Picture_update.call(this);
         var pic = this.picture && this.picture();
         if (!pic) return;
-        // 1) Widen cropped 640px frame on wide overlays (lighting_overlay.png 1920x960 had frame 640x480 -> seam at x=640!)
-        widenOverlayFrame(this, pic);
+        // 1) Stretch cropped 640px wide overlay frame (lighting_overlay.png) seamlessly to 854px
+        stretchWideOverlayFrame(this, pic);
         // 2) Undo _pictureContainer's +107 shift on world-space / TDS Parallax Pictures (e.g. SW_Curtain) exactly once per change
         if (isWorldParallaxPicture(pic, this) && this.x !== this.__wsWpAppliedX) {
             var parentX = (this.parent && typeof this.parent.x === 'number') ? this.parent.x : 0;
             this.x -= parentX;
             this.__wsWpAppliedX = this.x;
         }
-    };
-
-    var _Sprite_Picture_setFrame = Sprite_Picture.prototype.setFrame;
-    Sprite_Picture.prototype.setFrame = function(x, y, width, height) {
-        var pic = this.picture && this.picture();
-        if (pic && this.bitmap && this.bitmap.isReady() && this.bitmap.width >= TARGET_WIDTH && width >= 600 && width < TARGET_WIDTH && isOverlayPicture(pic, this)) {
-            width = TARGET_WIDTH;
-            if (x + width > this.bitmap.width) x = Math.max(0, this.bitmap.width - width);
-        }
-        return _Sprite_Picture_setFrame.call(this, x, y, width, height);
     };
 
     var _Sprite_Picture_updateScale = Sprite_Picture.prototype.updateScale;
@@ -1001,17 +998,22 @@
         if (!scene || !scene._spriteset || !(scene instanceof Scene_Map)) return;
         var leftW = 0, rightW = 0, barOp = 255;
 
-        // 1) Physically narrow non-looping map bounds (exact tilemap screen edges)
-        // Skip pillarbox if this map already has runtime TiledTilemap edge extension (__wsPadPx > 0)!
+        // 1) Out-of-bounds map edges (exact tilemap screen edges):
+        //    - For narrow maps WITHOUT runtime TiledTilemap extension (__wsPadPx == 0): black pillarbox bars
+        //    - For wide centered indoor maps (e.g. Sweetheart Castle Halls 172/173/177) where displayX < 0
+        //      exposes Space_parallax outside the left/right black wall: cover ONLY the out-of-bounds strip in black!
         if (typeof $gameMap !== 'undefined' && $gameMap && !($gameMap.isLoopHorizontal && $gameMap.isLoopHorizontal())) {
             var mapPxW = $gameMap.width() * $gameMap.tileWidth();
             var tm = scene._spriteset._tilemap;
-            if (mapPxW > 0 && mapPxW < TARGET_WIDTH && tm && !(tm.__wsPadPx > 0)) {
-                var mapLeftX = Math.round((tm.x || 0) - (tm.origin ? tm.origin.x : 0));
-                var mapRightX = mapLeftX + mapPxW;
-                leftW = Math.max(0, Math.min(TARGET_WIDTH, mapLeftX));
-                rightW = Math.max(0, Math.min(TARGET_WIDTH, TARGET_WIDTH - mapRightX));
-                barOp = 255;
+            if (mapPxW > 0 && tm && !(tm.__wsPadPx > 0)) {
+                var isNarrow = mapPxW < TARGET_WIDTH;
+                if (isNarrow || isCenterRoomMap($gameMap)) {
+                    var mapLeftX = Math.round((tm.x || 0) - (tm.origin ? tm.origin.x : 0));
+                    var mapRightX = mapLeftX + mapPxW;
+                    leftW = Math.max(0, Math.min(TARGET_WIDTH, mapLeftX));
+                    rightW = Math.max(0, Math.min(TARGET_WIDTH, TARGET_WIDTH - mapRightX));
+                    barOp = 255;
+                }
             }
         }
 
