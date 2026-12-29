@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.6-exp (branch exp/map-edge-extension) — smart center walkable spawn + fade/tint/overlay reset on debug teleport (fixes F8 void/black screens!)
+// v1.5.7-exp (branch exp/map-edge-extension) — fix 384 MEMORY - SECRET LAKE left black bar + 322 FEAR OF HEIGHTS pillarbox
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -586,7 +586,10 @@
         if (map.isLoopHorizontal && map.isLoopHorizontal()) return false;
         if (map.width() < map.screenTileX()) return true;
         var info = (typeof $dataMapInfos !== 'undefined' && $dataMapInfos) ? $dataMapInfos[map._mapId] : null;
-        return !!(info && info.name && INDOOR_MAP_RE.test(info.name));
+        if (!info || !info.name) return false;
+        // Outdoor memory maps wider than 854px (e.g. 384 MEMORY - SECRET LAKE = 31x44) should fill 0..854 with zero black bars!
+        if (/(secret lake|beach|rainy)/i.test(info.name)) return false;
+        return INDOOR_MAP_RE.test(info.name);
     }
 
     var _Game_Map_setDisplayPos = Game_Map.prototype.setDisplayPos;
@@ -1249,6 +1252,7 @@
         178: 'clamp',        // BALLROOM               25x43 (800px)
         190: 'clamp_ground', // DEEP WELL ENTRANCE     25x27 (800px) — clamp water+waterfall, skip sparse edge trees!
         313: 'clamp',        // LONG STAIRCASE         21x60 (672px)
+        322: 'pillarbox',    // FEAR OF HEIGHTS        21x114 (672px) — clean black abyss sides (no cloned stair rails)
         394: 'pillarbox'     // GARDEN EDGE            17x17 (544px)
     };
 
@@ -1774,15 +1778,12 @@
         showToast(key + ' (' + (idx + 1) + '/' + ids.length + '): ' + mapLabel(ids[idx]));
     }
 
-    // Approved maps removed (incl. 190 DEEP WELL ENTRANCE!). Now cycling remaining late-game/untested maps
-    // with smart center walkable spawn + automatic fade/tint/overlay reset!
+    // Final verification batch: the 2 fixes from this round (384 Secret Lake, 322 Fear of Heights) + 324 Fear of Drowning + 168 Theater
     var MAP_GROUPS = [
-        { key: 'Humphrey',             ids: [216, 217, 218, 249] },
-        { key: 'Black/Red Space',      ids: [264, 268, 269, 278, 465] },
-        { key: 'Fear/Hospital/Recital',ids: [322, 323, 324, 312, 381] },
-        { key: 'Memory/Faraway Int',   ids: [382, 383, 384, 57, 58] },
-        { key: 'Faraway Outdoor/Mart', ids: [55, 56, 63, 64, 42] },
-        { key: 'Deep Well/Resort',     ids: [194, 203, 253] }
+        { key: 'Secret Lake Fix (384)',   ids: [384] },
+        { key: 'Fear of Heights (322)',   ids: [322] },
+        { key: 'Theater Check (168)',     ids: [168] },
+        { key: 'Fear of Drowning (324)',  ids: [324] }
     ];
 
     var _menuCycle = 0;
