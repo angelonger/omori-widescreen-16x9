@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.7-exp (branch exp/map-edge-extension) — fix 384 MEMORY - SECRET LAKE left black bar + 322 FEAR OF HEIGHTS pillarbox
+// v1.5.8-exp (branch exp/map-edge-extension) — fix battle_run escape black bars above _windowLayer ($gameScreen.picture(92) + full scene scan, native crisp quality!)
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -1543,42 +1543,77 @@
         }
     }
 
+    var _escLogged = false;
     function updateBattleEscapePillarbox(scene) {
-        if (!scene || !scene._spriteset) return;
+        if (!scene) return;
         var runOpacity = 0;
         var runVisible = false;
-        var scanRun = function(node) {
-            if (!node || !node.children) return;
-            for (var i = 0; i < node.children.length; i++) {
-                var ch = node.children[i];
-                if (!ch || !ch.visible) continue;
-                if (typeof Sprite_Picture !== 'undefined' && ch instanceof Sprite_Picture) {
-                    var pc = ch.picture && ch.picture();
-                    if (pc && pc.name && /^battle_run/i.test(pc.name().split('/').pop())) {
-                        var op = pc.opacity ? pc.opacity() : ch.opacity;
-                        if (op > runOpacity) runOpacity = op;
-                        if (op > 0) runVisible = true;
-                    }
-                } else if (ch.children && ch.children.length) scanRun(ch);
+        var runPic = null;
+        // 1) Read $gameScreen directly (CE997 always uses picture #92 "battle_run")
+        if (typeof $gameScreen !== 'undefined' && $gameScreen && $gameScreen._pictures) {
+            for (var pi = 1; pi < $gameScreen._pictures.length; pi++) {
+                var gp = $gameScreen._pictures[pi];
+                if (gp && gp.name && /^battle_run/i.test(gp.name().split('/').pop())) {
+                    runPic = gp;
+                    var gop = gp.opacity ? gp.opacity() : 0;
+                    if (gop > runOpacity) runOpacity = gop;
+                    runVisible = true;
+                    break;
+                }
             }
-        };
-        scanRun(scene._spriteset);
-        if (!scene.__wsEscLeft && runVisible) {
-            var bmp = new Bitmap(OFFSET_X + 1, TARGET_HEIGHT);
+        }
+        // 2) Fallback: scan full scene tree for Sprite_Picture "battle_run"
+        if (!runVisible || runOpacity <= 0) {
+            var scanRun = function(node) {
+                if (!node || !node.children) return;
+                for (var i = 0; i < node.children.length; i++) {
+                    var ch = node.children[i];
+                    if (!ch || !ch.visible) continue;
+                    if (typeof Sprite_Picture !== 'undefined' && ch instanceof Sprite_Picture) {
+                        var pc = ch.picture && ch.picture();
+                        if (pc && pc.name && /^battle_run/i.test(pc.name().split('/').pop())) {
+                            var op = Math.max(pc.opacity ? pc.opacity() : 0, ch.opacity || 0);
+                            if (op > runOpacity) runOpacity = op;
+                            runVisible = true;
+                        }
+                    } else if (ch.children && ch.children.length) scanRun(ch);
+                }
+            };
+            scanRun(scene);
+        }
+        var showBars = runVisible && runOpacity > 0;
+        // Keep bars ABOVE _spriteset AND _windowLayer (just below _fadeSprite) so neither battleback nor edge cards show on x=0..108 / 746..854!
+        if (!scene.__wsEscLeft && showBars) {
+            var bmp = new Bitmap(OFFSET_X + 2, TARGET_HEIGHT);
             bmp.fillAll('#000000');
             var l = new Sprite(bmp); l.x = 0; l.y = 0;
-            var r = new Sprite(bmp); r.x = TARGET_WIDTH - OFFSET_X - 1; r.y = 0;
-            var idx = scene.children.indexOf(scene._spriteset);
-            scene.addChildAt(l, idx >= 0 ? idx + 1 : scene.children.length);
-            scene.addChildAt(r, idx >= 0 ? idx + 1 : scene.children.length);
+            var r = new Sprite(bmp); r.x = TARGET_WIDTH - OFFSET_X - 2; r.y = 0;
+            var fadeIdx = scene._fadeSprite ? scene.children.indexOf(scene._fadeSprite) : -1;
+            var insertAt = fadeIdx >= 0 ? fadeIdx : scene.children.length;
+            scene.addChildAt(l, insertAt);
+            scene.addChildAt(r, insertAt);
             scene.__wsEscLeft = l;
             scene.__wsEscRight = r;
         }
         if (scene.__wsEscLeft) {
-            scene.__wsEscLeft.visible = runVisible;
-            scene.__wsEscRight.visible = runVisible;
-            scene.__wsEscLeft.opacity = runOpacity;
-            scene.__wsEscRight.opacity = runOpacity;
+            // Re-ensure z-order stays above _windowLayer and below _fadeSprite
+            var fadeIdx2 = scene._fadeSprite ? scene.children.indexOf(scene._fadeSprite) : -1;
+            if (showBars && fadeIdx2 > 0) {
+                var curIdx = scene.children.indexOf(scene.__wsEscRight);
+                if (curIdx >= 0 && curIdx < fadeIdx2 - 1) {
+                    scene.addChildAt(scene.__wsEscLeft, fadeIdx2 - 1);
+                    scene.addChildAt(scene.__wsEscRight, fadeIdx2 - 1);
+                }
+            }
+            scene.__wsEscLeft.visible = showBars;
+            scene.__wsEscRight.visible = showBars;
+            scene.__wsEscLeft.opacity = Math.round(Math.min(255, runOpacity));
+            scene.__wsEscRight.opacity = Math.round(Math.min(255, runOpacity));
+            if (showBars && runOpacity >= 120 && !_escLogged) {
+                _escLogged = true;
+                logLine('ESC_BARS op=' + Math.round(runOpacity) + ' sc=' + (runPic ? (runPic.scaleX() + 'x' + runPic.scaleY()) : '?') +
+                    ' lIdx=' + scene.children.indexOf(scene.__wsEscLeft) + ' fadeIdx=' + fadeIdx2 + ' tot=' + scene.children.length);
+            }
         }
     }
 
