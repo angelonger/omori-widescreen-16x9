@@ -736,9 +736,62 @@
         centerPictureContainers(this);
     };
 
+    function centerVideosContainer(vc) {
+        if (!vc || !vc.children) return;
+        var hasNarrowPlaying = false;
+        var minSideBar = OFFSET_X;
+        var maxOp = 0;
+        for (var i = 0; i < vc.children.length; i++) {
+            var v = vc.children[i];
+            if (!v || v === vc.__wsVidBarL || v === vc.__wsVidBarR) continue;
+            var vw = v.width || (v.texture && v.texture.baseTexture ? v.texture.baseTexture.width : 0);
+            if (vw > 0 && vw < TARGET_WIDTH) {
+                var vx = Math.round((TARGET_WIDTH - vw) / 2);
+                v.x = vx;
+                if (v.visible !== false && (v.alpha === undefined || v.alpha > 0) && (v.opacity === undefined || v.opacity > 0)) {
+                    var src = v.texture && v.texture.baseTexture ? v.texture.baseTexture.source : null;
+                    var ready = !src || !src.readyState || src.readyState >= 2;
+                    if (ready) {
+                        hasNarrowPlaying = true;
+                        minSideBar = Math.max(0, vx + 1);
+                        var op = (v.opacity !== undefined ? v.opacity : 255) * (v.alpha !== undefined ? v.alpha : 1);
+                        if (op > maxOp) maxOp = op;
+                    }
+                }
+            } else if (vw >= TARGET_WIDTH) {
+                v.x = 0;
+            }
+        }
+        if (hasNarrowPlaying && !vc.__wsVidBarL) {
+            var bmp = new Bitmap(1, 1);
+            bmp.fillAll('#000000');
+            var bl = new Sprite(bmp); bl.x = 0; bl.y = 0;
+            var br = new Sprite(bmp); br.y = 0;
+            vc.addChildAt(bl, 0);
+            vc.addChildAt(br, 0);
+            vc.__wsVidBarL = bl;
+            vc.__wsVidBarR = br;
+        }
+        if (vc.__wsVidBarL) {
+            vc.__wsVidBarL.visible = hasNarrowPlaying && minSideBar > 0;
+            vc.__wsVidBarR.visible = hasNarrowPlaying && minSideBar > 0;
+            if (hasNarrowPlaying) {
+                vc.__wsVidBarL.x = 0;
+                vc.__wsVidBarL.scale.x = minSideBar;
+                vc.__wsVidBarL.scale.y = TARGET_HEIGHT;
+                vc.__wsVidBarL.opacity = Math.round(maxOp);
+                vc.__wsVidBarR.x = TARGET_WIDTH - minSideBar;
+                vc.__wsVidBarR.scale.x = minSideBar;
+                vc.__wsVidBarR.scale.y = TARGET_HEIGHT;
+                vc.__wsVidBarR.opacity = Math.round(maxOp);
+            }
+        }
+    }
+
     var _Spriteset_Base_update = Spriteset_Base.prototype.update;
     Spriteset_Base.prototype.update = function() {
         _Spriteset_Base_update.call(this);
+        if (this._videosContainer) centerVideosContainer(this._videosContainer);
         if (this instanceof Spriteset_Map) centerPictureContainers(this);
         else if (this instanceof Spriteset_Battle) {
             fixBattlebacks(this);
