@@ -1,17 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.15-exp (branch exp/map-edge-extension) — F3 triggers real battle party-wipe -> authentic GameOver Retry YES/NO + cursor centering & full retry dump
-//
-// HOTKEYS (F4 left untouched for fullscreen toggle!):
-//   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
-//   F2  -> Battle test: start SproutMole x1 (#5 transition) / escape (#4)
-//   F3  -> Open Game Over / Death screen (#16)
-//   F5  -> Cycle Photo Albums (DW 876 / FA 914 / BS 889) (#9)
-//   F6  -> Open Escape Menu / cycle sub-menus (Item / Skill / Equip) (#3, #6)
-//   F7  -> Full scene dump to OMORI\ws_debug.log
-//   F8  -> Cycle all matched bug maps (#1,#7,#8,#11,#12,#13,#14,#15,Garden,WS)
-//   F9  -> Return to original map/position
-//   F10 -> AUTO-SWEEP all menus + albums + matched maps into ws_debug.log
+// v1.2.0 — True 16:9 widescreen (854x480) for OMORI (Steam)
 //=============================================================================
 
 (function() {
@@ -29,426 +18,6 @@
     var LETTERBOX_RE   = /((black|white|red|dark)_?(bar|bars|border|strip|band)|letterbox|cinema|widescreen)/i;
     var FEAR_ENEMY_RE  = /!battle_(something|fear)/i;
     var INDOOR_MAP_RE  = /(house|home|room|interior|bedroom|living|kitchen|bathroom|memory|church|basil.*plea|stay for basil|photo frame|theater|theatre|stage|foyer|hall|castle|ballroom|shoe|dungeon|library|gallery|quarter)/i;
-
-    // --- Persistent diagnostic logger (latest.log + OMORI\ws_debug.log) ---
-    var _wsLogPath = null;
-    var _wsFs = null;
-    try {
-        if (typeof require === 'function') {
-            _wsFs = require('fs');
-            var _path = require('path');
-            var _base = (typeof process !== 'undefined' && process.cwd) ? process.cwd() : '.';
-            if (_path.basename(_base).toLowerCase() === 'www') _base = _path.dirname(_base);
-            _wsLogPath = _path.join(_base, 'ws_debug.log');
-            _wsFs.appendFileSync(_wsLogPath, '\n\n===== SESSION v1.3.0-dbg ' + new Date().toISOString() + ' =====\n');
-        }
-    } catch (e) { _wsLogPath = null; _wsFs = null; }
-
-    function logLine(text) {
-        var line = '[WS_DBG] ' + text;
-        try { if (typeof window._logLine === 'function') window._logLine(line); } catch (e) {}
-        try {
-            if (_wsFs && _wsLogPath) {
-                _wsFs.appendFileSync(_wsLogPath, '[' + new Date().toTimeString().slice(0, 8) + '] ' + line + '\n');
-            }
-        } catch (e) {}
-    }
-
-    function showToast(msg, ms) {
-        try {
-            var el = document.getElementById('wsDebugToast');
-            if (!el) {
-                el = document.createElement('div');
-                el.id = 'wsDebugToast';
-                el.style.cssText = 'position:fixed;bottom:8px;left:8px;z-index:100001;background:rgba(0,0,0,0.88);color:#fff;font:12px monospace;padding:4px 8px;border:1px solid #fff;pointer-events:none;max-width:95vw;';
-                document.body.appendChild(el);
-            }
-            el.textContent = msg;
-            el.style.display = 'block';
-            clearTimeout(el.__t);
-            el.__t = setTimeout(function() { el.style.display = 'none'; }, ms || 2600);
-        } catch (e) {}
-    }
-
-    function wtStr(o) {
-        if (!o || !o.worldTransform) return 'noWT';
-        return 'tx=' + Math.round(o.worldTransform.tx) + ',ty=' + Math.round(o.worldTransform.ty);
-    }
-
-    function describeObj(v) {
-        if (!v || typeof v !== 'object') return String(v);
-        var cn = (v.constructor && v.constructor.name) || typeof v;
-        var s = '(' + cn + ') x=' + Math.round((v.x || 0) * 10) / 10 +
-            ' y=' + Math.round((v.y || 0) * 10) / 10 +
-            ' w=' + (v.width !== undefined ? Math.round(v.width) : '?') +
-            ' h=' + (v.height !== undefined ? Math.round(v.height) : '?');
-        if (v.visible !== undefined) s += ' v=' + (v.visible ? 1 : 0);
-        if (v.openness !== undefined) s += ' o=' + v.openness;
-        if (v.opacity !== undefined) s += ' op=' + Math.round(v.opacity);
-        if (v.blendMode) s += ' bm=' + v.blendMode;
-        if (v.bitmap) {
-            var burl = '';
-            try { if (v.bitmap._url) burl = ' url=' + decodeURIComponent(String(v.bitmap._url)).split('/').pop(); } catch (e) {}
-            s += ' bmp=' + v.bitmap.width + 'x' + v.bitmap.height + burl;
-        }
-        if (v.scale && (v.scale.x !== 1 || v.scale.y !== 1)) s += ' sc=' + v.scale.x.toFixed(2) + 'x' + v.scale.y.toFixed(2);
-        if (v.worldTransform) s += ' ' + wtStr(v);
-        if (v.children && v.children.length) s += ' k=' + v.children.length;
-        return s;
-    }
-
-    function dumpFullScene(reason) {
-        try {
-            var scene = SceneManager._scene;
-            var cname = (scene && scene.constructor && scene.constructor.name) || 'null';
-            var lines = ['=== ' + reason + ' scene=' + cname + ' ==='];
-            if (typeof $gameMap !== 'undefined' && $gameMap && $gameMap._mapId) {
-                var mid = $gameMap.mapId();
-                var minfo = ($dataMapInfos && $dataMapInfos[mid]) ? $dataMapInfos[mid].name : '?';
-                var pxy = $gamePlayer ? ($gamePlayer.x + ',' + $gamePlayer.y + ' scr=' + $gamePlayer.screenX() + ',' + $gamePlayer.screenY()) : '?';
-                var tm = scene && scene._spriteset && scene._spriteset._tilemap;
-                var px = scene && scene._spriteset && scene._spriteset._parallax;
-                var pInfo = px ? ((scene._spriteset._parallaxName || '') + ' ox=' + Math.round(px.origin.x) + ' oy=' + Math.round(px.origin.y) + ' w=' + Math.round(px.width) + (px.bitmap ? ' bmp=' + px.bitmap.width + 'x' + px.bitmap.height : '')) : '?';
-                lines.push('MAP id=' + mid + ' name="' + minfo + '" sz=' + $gameMap.width() + 'x' + $gameMap.height() +
-                    ' tw=' + $gameMap.tileWidth() + ' loop=' + $gameMap.isLoopHorizontal() + '/' + $gameMap.isLoopVertical() +
-                    ' center=' + isCenterRoomMap($gameMap) + ' disp=' + $gameMap.displayX().toFixed(2) + ',' + $gameMap.displayY().toFixed(2) +
-                    ' pl=' + pxy + ' tm=' + (tm ? ('x=' + tm.x + ',ox=' + Math.round(tm.origin.x) + ',oy=' + Math.round(tm.origin.y)) : '?') +
-                    ' px=' + pInfo);
-                // Narrow map Tiled layer inspection (for exp/map-edge-extension)
-                if ($gameMap.width() * $gameMap.tileWidth() < TARGET_WIDTH && tm) {
-                    try {
-                        var td = tm._tiledData || tm.tiledData || $gameMap._tiledData || ($gameMap.tiledData && $gameMap.tiledData());
-                        if (!td && typeof DataManager !== 'undefined' && DataManager._tiledMapData) td = DataManager._tiledMapData;
-                        var tmKeys = Object.keys(tm).filter(function(k) { return /tile|data|layer|width|height|map|margin/i.test(k); });
-                        lines.push('  TTM_KEYS: ' + tmKeys.join(', '));
-                        if (td && td.layers) {
-                            var tw = td.width || $gameMap.width(), th = td.height || $gameMap.height();
-                            lines.push('  TILED: ' + tw + 'x' + th + ' tw=' + td.tilewidth + ' layers=' + td.layers.length + ' tilesets=' + (td.tilesets ? td.tilesets.length : 0));
-                            for (var li = 0; li < td.layers.length; li++) {
-                                var ly = td.layers[li];
-                                if (!ly) continue;
-                                if (ly.type === 'tilelayer' && ly.data) {
-                                    var counts = [0, 0, 0, 0, 0, 0];
-                                    var cols = [0, 1, 2, tw - 3, tw - 2, tw - 1];
-                                    for (var ry = 0; ry < th; ry++) {
-                                        for (var ci = 0; ci < cols.length; ci++) {
-                                            var cx = cols[ci];
-                                            if (cx >= 0 && cx < tw && ly.data[ry * tw + cx] > 0) counts[ci]++;
-                                        }
-                                    }
-                                    lines.push('    L[' + li + '] "' + ly.name + '" v=' + ly.visible + ' op=' + ly.opacity + ' edgeNz=[' + counts.join(',') + '] props=' + JSON.stringify(ly.properties || {}));
-                                } else {
-                                    lines.push('    L[' + li + '] "' + ly.name + '" type=' + ly.type + ' v=' + ly.visible);
-                                }
-                            }
-                        } else {
-                            lines.push('  TILED: <not found directly on tm/$gameMap>');
-                        }
-                    } catch (e) { lines.push('  TILED ERR: ' + e); }
-                }
-            }
-            if (typeof $gameScreen !== 'undefined' && $gameScreen && $gameScreen._pictures) {
-                var pics = [];
-                for (var pi = 1; pi < $gameScreen._pictures.length; pi++) {
-                    var pic = $gameScreen._pictures[pi];
-                    if (pic && pic.name && pic.name()) {
-                        pics.push('#' + pi + ':' + pic.name() + '@' + Math.round(pic.x()) + ',' + Math.round(pic.y()) + ' sc=' + pic.scaleX() + 'x' + pic.scaleY() + ' op=' + Math.round(pic.opacity()) + ' bm=' + pic.blendMode() + ' o=' + pic.origin());
-                    }
-                }
-                if (pics.length) lines.push('PICS: ' + pics.join(' | '));
-            }
-            if (scene && scene.children) {
-                for (var i = 0; i < scene.children.length; i++) {
-                    var c = scene.children[i];
-                    if (!c) continue;
-                    var cn = (c.constructor && c.constructor.name) || '';
-                    lines.push('  c[' + i + '] ' + describeObj(c));
-                    if (cn === 'WindowLayer' && c.children) {
-                        for (var j = 0; j < c.children.length; j++) {
-                            var wc = c.children[j];
-                            if (wc) lines.push('    wl[' + j + '] ' + describeObj(wc));
-                        }
-                    } else if (/OmoMainMenuPartyStatus|OmoriAlbum|OmoriPictureAlbum|Spriteset_Map|Spriteset_Battle|BattleIntro/i.test(cn) && c.children && c.children.length <= 25) {
-                        for (var m = 0; m < c.children.length; m++) {
-                            if (c.children[m]) lines.push('    sub[' + m + '] ' + describeObj(c.children[m]));
-                        }
-                    }
-                }
-            }
-            function scanPics(node, pth) {
-                if (!node || !node.children) return;
-                for (var si = 0; si < node.children.length; si++) {
-                    var ch = node.children[si];
-                    if (!ch) continue;
-                    if (typeof Sprite_Picture !== 'undefined' && ch instanceof Sprite_Picture) {
-                        var pc = ch.picture && ch.picture();
-                        if (pc && pc.name && pc.name()) {
-                            lines.push('  ACT_PIC ' + pth + '[' + si + '] #' + (ch._pictureId || '?') + ' "' + pc.name() + '" ' + describeObj(ch) + ' p.x=' + (ch.parent ? Math.round(ch.parent.x || 0) : '?'));
-                        }
-                    } else if (ch.children && ch.children.length) {
-                        scanPics(ch, pth + '[' + si + ']');
-                    }
-                }
-            }
-            if (scene) scanPics(scene, 'S');
-            logLine('\n' + lines.join('\n'));
-        } catch (e) {
-            logLine('DUMP ERR: ' + e);
-        }
-    }
-
-    var _catalogLogged = false;
-    function dumpFullCatalog() {
-        if (_catalogLogged) return;
-        _catalogLogged = true;
-        try {
-            var allMaps = [];
-            if (typeof $dataMapInfos !== 'undefined' && $dataMapInfos) {
-                for (var i = 1; i < $dataMapInfos.length; i++) {
-                    var m = $dataMapInfos[i];
-                    if (m && m.name && m.name.trim()) allMaps.push(i + ':' + m.name.trim());
-                }
-            }
-            logLine('ALL_MAPS(' + allMaps.length + '): ' + allMaps.join(' | '));
-            var scKeys = Object.keys(window).filter(function(k) { return /^(Scene_|Window_).*(Menu|Item|Skill|Equip|Status|Gameover|GameOver|Death|PhotoAlbum|Album)/i.test(k); });
-            logLine('MENU_GO_CLASSES: ' + scKeys.join(', '));
-            function lf(name, fn) {
-                try {
-                    if (typeof fn === 'function') logLine('FN ' + name + ': ' + fn.toString().replace(/\s+/g, ' ').slice(0, 600));
-                    else logLine('FN ' + name + ': <missing>');
-                } catch (e) {}
-            }
-            lf('Scene_Map.startEncounter', Scene_Map.prototype.startEncounterEffect);
-            lf('Scene_Map.updateEncounter', Scene_Map.prototype.updateEncounterEffect);
-            if (typeof BattleManager !== 'undefined') lf('BM.processEscape', BattleManager.processEscape);
-            if (typeof Scene_Gameover !== 'undefined') {
-                lf('Scene_Gameover.create', Scene_Gameover.prototype.create);
-                lf('Scene_Gameover.createBg', Scene_Gameover.prototype.createBackground);
-                lf('Scene_Gameover.createRetry', Scene_Gameover.prototype.createRetryWindows);
-                if (Scene_Gameover.prototype.createRetryWindows) {
-                    logLine('FULL GO.createRetry: ' + Scene_Gameover.prototype.createRetryWindows.toString().replace(/\s+/g, ' '));
-                }
-                if (Scene_Gameover.prototype.update) {
-                    logLine('FULL GO.update: ' + Scene_Gameover.prototype.update.toString().replace(/\s+/g, ' ').slice(0, 1200));
-                }
-            }
-            if (typeof Scene_OmoriPhotoAlbum !== 'undefined') {
-                lf('PhotoAlbum.createLegend', Scene_OmoriPhotoAlbum.prototype.createLegendWindow);
-                lf('PhotoAlbum.createViewing', Scene_OmoriPhotoAlbum.prototype.createViewingSprites);
-                lf('PhotoAlbum.createPicAlbum', Scene_OmoriPhotoAlbum.prototype.createPictureAlbum);
-            }
-            if (typeof Scene_OmoMenuItem !== 'undefined') {
-                lf('OmoMenuItem.create', Scene_OmoMenuItem.prototype.create);
-            }
-            if (typeof Scene_OmoMenuSkill !== 'undefined') {
-                lf('OmoMenuSkill.create', Scene_OmoMenuSkill.prototype.create);
-            }
-            if (typeof Window_OmoMenuHelp !== 'undefined') {
-                lf('WinOmoMenuHelp.init', Window_OmoMenuHelp.prototype.initialize);
-            }
-            if (typeof Sprite_BattleIntroContainer !== 'undefined') {
-                lf('BattleIntro.init', Sprite_BattleIntroContainer.prototype.initialize);
-            }
-            if (typeof Scene_Battle !== 'undefined') {
-                lf('Scene_Battle.start', Scene_Battle.prototype.start);
-                lf('Scene_Battle.terminate', Scene_Battle.prototype.terminate);
-            }
-            if (typeof Scene_Map !== 'undefined') {
-                lf('Scene_Map.startFadeOut', Scene_Map.prototype.startFadeOut);
-                lf('Scene_Map.createFadeSprite', Scene_Map.prototype.createFadeSprite);
-            }
-            if (typeof BattleManager !== 'undefined') {
-                lf('BM.endBattle', BattleManager.endBattle);
-                lf('BM.processAbort', BattleManager.processAbort);
-            }
-            // --- Camera / Tilemap / Galv inspection (for disp=0.51,3.32 & tm.x=107 bugs) ---
-            try {
-                var camGlobals = Object.keys(window).filter(function(k) { return /Galv|Cam|YED|Tiled|Parallax|Fog/i.test(k); });
-                logLine('CAM_GLOBALS: ' + camGlobals.join(', '));
-                if (typeof Galv !== 'undefined' && Galv) {
-                    logLine('GALV_KEYS: ' + Object.keys(Galv).join(', '));
-                    if (Galv.CC) {
-                        logLine('GALV_CC: ' + JSON.stringify(Object.keys(Galv.CC)));
-                        logLine('GALV_CC.size: ' + JSON.stringify(Galv.CC.size));
-                        lf('Galv.CC.Game_Map_updateScroll', Galv.CC.Game_Map_updateScroll);
-                        lf('Galv.CC.Game_Player_center', Galv.CC.Game_Player_center);
-                        lf('Galv.CC.Game_Player_updateScroll', Galv.CC.Game_Player_updateScroll);
-                        lf('Galv.CC.Scene_Map_onMapLoaded', Galv.CC.Scene_Map_onMapLoaded);
-                        lf('Galv.CC.Game_Map_setup', Galv.CC.Game_Map_setup);
-                    }
-                }
-                try {
-                    if (typeof $dataCommonEvents !== 'undefined' && $dataCommonEvents && $dataCommonEvents[87]) {
-                        logLine('CE87 name="' + $dataCommonEvents[87].name + '" cmds=' + JSON.stringify($dataCommonEvents[87].list.slice(0, 60)));
-                    }
-                } catch (e) {}
-                // Full untruncated dumps of LightAmbience, ScenePA.createViewingSprites, PicAlbum.refreshPage
-                try {
-                    if (Spriteset_Map.prototype.updateLightAmbienceOverlay) {
-                        logLine('FULL SS_Map.updateLightAmb: ' + Spriteset_Map.prototype.updateLightAmbienceOverlay.toString().replace(/\s+/g, ' '));
-                    }
-                    if (typeof Scene_OmoriPhotoAlbum !== 'undefined' && Scene_OmoriPhotoAlbum.prototype.createViewingSprites) {
-                        var cv = Scene_OmoriPhotoAlbum.prototype.createViewingSprites.toString().replace(/\s+/g, ' ');
-                        logLine('FULL ScenePA.createViewing[tail]: ' + cv.slice(1200));
-                    }
-                    if (typeof _TDS_ !== 'undefined' && _TDS_.OmoriBASE && _TDS_.OmoriBASE.Game_Map_updateScroll) {
-                        logLine('TDS_Map_updateScroll: ' + _TDS_.OmoriBASE.Game_Map_updateScroll.toString().replace(/\s+/g, ' '));
-                    }
-                    if (typeof Game_Map !== 'undefined' && Game_Map.prototype.updateLerpScrolling) {
-                        logLine('Map_updateLerpScrolling: ' + Game_Map.prototype.updateLerpScrolling.toString().replace(/\s+/g, ' '));
-                    }
-                    if (typeof Game_Picture !== 'undefined') {
-                        logLine('GamePic.proto: ' + Object.getOwnPropertyNames(Game_Picture.prototype).join(', '));
-                    }
-                    // --- YED_Tiled / TiledTilemap inspector for zero-shift edge extension ---
-                    lf('SS_Map.createTilemap', Spriteset_Map.prototype.createTilemap);
-                    lf('SS_Map.loadTileset', Spriteset_Map.prototype.loadTileset);
-                    lf('SS_Map.updateTilemap', Spriteset_Map.prototype.updateTilemap);
-                    if (typeof YED !== 'undefined' && YED.Tiled) {
-                        logLine('YED.Tiled keys: ' + Object.keys(YED.Tiled).join(', '));
-                    }
-                    if (typeof TiledTilemap !== 'undefined') {
-                        var ttmKeys = Object.getOwnPropertyNames(TiledTilemap.prototype);
-                        logLine('TTM.proto: ' + ttmKeys.join(', '));
-                        ttmKeys.forEach(function(k) {
-                            if (/init|create|setup|layer|build|refresh|update|paint|draw|origin|data|tile|z|sort/i.test(k)) {
-                                lf('TTM.' + k, TiledTilemap.prototype[k]);
-                            }
-                        });
-                    }
-                    if (typeof Tilemap !== 'undefined') {
-                        logLine('GameMap.tiledKeys: ' + Object.keys($gameMap || {}).filter(function(k) { return /tile|yed|layer|map/i.test(k); }).join(', '));
-                    }
-                } catch (e) {}
-                lf('SS_Map.updateLightAmb', Spriteset_Map.prototype.updateLightAmbienceOverlay);
-                lf('SS_Map.createLightAmb', Spriteset_Map.prototype.createLightAmbienceOverlay);
-                // Escape Common Event 997 (#4!)
-                try {
-                    if (typeof $dataCommonEvents !== 'undefined' && $dataCommonEvents && $dataCommonEvents[997]) {
-                        var ce = $dataCommonEvents[997];
-                        logLine('CE997 name="' + ce.name + '" cmds=' + JSON.stringify(ce.list.slice(0, 60)));
-                    } else {
-                        logLine('CE997: <missing>');
-                    }
-                } catch (e) { logLine('CE997 ERR: ' + e); }
-                try {
-                    if (typeof $dataCommonEvents !== 'undefined' && $dataCommonEvents) {
-                        var ceHits = [];
-                        for (var ci = 1; ci < $dataCommonEvents.length; ci++) {
-                            var cm = $dataCommonEvents[ci];
-                            if (cm && cm.name && /(escape|battle|trans|intro|letterbox|cinema|fade|curtain|black)/i.test(cm.name)) {
-                                ceHits.push(ci + ':' + cm.name);
-                            }
-                        }
-                        logLine('CE_HITS: ' + ceHits.join(' | '));
-                    }
-                } catch (e) {}
-                // Photo Album full methods (#9 Faraway captions!)
-                if (typeof Scene_OmoMenuBase !== 'undefined') {
-                    var smbKeys = Object.getOwnPropertyNames(Scene_OmoMenuBase.prototype);
-                    logLine('OmoMenuBase.proto: ' + smbKeys.join(', '));
-                    smbKeys.forEach(function(k) {
-                        if (/help|info|queue|wait|show|hide|move/i.test(k)) {
-                            lf('MenuBase.' + k, Scene_OmoMenuBase.prototype[k]);
-                        }
-                    });
-                }
-                if (typeof Scene_OmoMenuSkill !== 'undefined') {
-                    var skKeys = Object.getOwnPropertyNames(Scene_OmoMenuSkill.prototype);
-                    logLine('OmoMenuSkill.proto: ' + skKeys.join(', '));
-                    skKeys.forEach(function(k) {
-                        if (/help|cancel|ok|list|update|show|hide|move|pop|exit/i.test(k)) {
-                            lf('Skill.' + k, Scene_OmoMenuSkill.prototype[k]);
-                        }
-                    });
-                }
-                if (typeof Scene_OmoriPhotoAlbum !== 'undefined') {
-                    var spaKeys = Object.getOwnPropertyNames(Scene_OmoriPhotoAlbum.prototype);
-                    logLine('ScenePhotoAlbum.proto: ' + spaKeys.join(', '));
-                    spaKeys.forEach(function(k) {
-                        if (/create|title|caption|text|name|legend|pic|view|album|list|position|refresh/i.test(k)) {
-                            lf('ScenePA.' + k, Scene_OmoriPhotoAlbum.prototype[k]);
-                        }
-                    });
-                }
-                if (typeof Sprite_OmoriAlbumBigPicture !== 'undefined') {
-                    var sbpKeys = Object.getOwnPropertyNames(Sprite_OmoriAlbumBigPicture.prototype);
-                    logLine('BigPic.proto: ' + sbpKeys.join(', '));
-                    sbpKeys.forEach(function(k) { lf('BigPic.' + k, Sprite_OmoriAlbumBigPicture.prototype[k]); });
-                }
-                // Battle intro/transition & ImprovedBattleback (#5 + Something seam!)
-                if (typeof Scene_Battle !== 'undefined') {
-                    lf('Battle._defaultStart', Scene_Battle.prototype._defaultStart);
-                    lf('Battle.create', Scene_Battle.prototype.create);
-                }
-                if (typeof Sprite_ImprovedBattleback !== 'undefined') {
-                    lf('ImpBB.setup', Sprite_ImprovedBattleback.prototype.setup);
-                    lf('ImpBB.update', Sprite_ImprovedBattleback.prototype.update);
-                    lf('ImpBB.adjustPosition', Sprite_ImprovedBattleback.prototype.adjustPosition);
-                }
-            } catch (e) { logLine('GALV ERR: ' + e); }
-            lf('Player.center', Game_Player.prototype.center);
-            lf('Player.centerX', Game_Player.prototype.centerX);
-            lf('Player.centerY', Game_Player.prototype.centerY);
-            lf('Player.updateScroll', Game_Player.prototype.updateScroll);
-            lf('Map.setDisplayPos', Game_Map.prototype.setDisplayPos);
-            lf('Map.updateScroll', Game_Map.prototype.updateScroll);
-            lf('Map.scrolledX', Game_Map.prototype.scrolledX);
-            lf('Map.screenTileX', Game_Map.prototype.screenTileX);
-            lf('Spriteset_Map.updateTilemap', Spriteset_Map.prototype.updateTilemap);
-            lf('Spriteset_Map.updateParallax', Spriteset_Map.prototype.updateParallax);
-            lf('Spriteset_Map.update', Spriteset_Map.prototype.update);
-            // --- Album #9 caption/title inspection ---
-            if (typeof Sprite_OmoriPictureAlbum !== 'undefined') {
-                var paKeys = Object.getOwnPropertyNames(Sprite_OmoriPictureAlbum.prototype);
-                logLine('PicAlbum.proto: ' + paKeys.join(', '));
-                paKeys.forEach(function(k) {
-                    if (/title|caption|text|name|draw|refresh|page|create|update|desc|label/i.test(k)) {
-                        lf('PicAlbum.' + k, Sprite_OmoriPictureAlbum.prototype[k]);
-                    }
-                });
-            }
-            if (typeof Window_OmoriPictureList !== 'undefined') {
-                var plKeys = Object.getOwnPropertyNames(Window_OmoriPictureList.prototype);
-                logLine('PicList.proto: ' + plKeys.join(', '));
-                plKeys.forEach(function(k) {
-                    if (/title|caption|text|name|draw|refresh|item|width|rect|init/i.test(k)) {
-                        lf('PicList.' + k, Window_OmoriPictureList.prototype[k]);
-                    }
-                });
-            }
-            // --- Menu #3/#6 inspection ---
-            if (typeof Scene_OmoMenuItem !== 'undefined') {
-                lf('Item.createHelp', Scene_OmoMenuItem.prototype.createHelpWindow);
-                lf('Item.createCategory', Scene_OmoMenuItem.prototype.createCategoryWindow);
-                lf('Item.createStatus', Scene_OmoMenuItem.prototype.createStatusWindows);
-                lf('Item.createItemList', Scene_OmoMenuItem.prototype.createItemListWindow);
-            }
-            if (typeof Scene_OmoMenuSkill !== 'undefined') {
-                lf('Skill.createHelp', Scene_OmoMenuSkill.prototype.createHelpWindow);
-                lf('Skill.createEquip', Scene_OmoMenuSkill.prototype.createActorSkillEquipWindow);
-                lf('Skill.createList', Scene_OmoMenuSkill.prototype.createActorSkillListWindow);
-            }
-            if (typeof Scene_Menu !== 'undefined') {
-                lf('Menu.createStatus', Scene_Menu.prototype.createStatusWindow);
-                lf('Menu.onPersonalOk', Scene_Menu.prototype.onPersonalOk);
-            }
-            // --- Battle transition/escape #4/#5 inspection ---
-            if (typeof Scene_Battle !== 'undefined') {
-                lf('Battle.startFadeIn', Scene_Battle.prototype.startFadeIn);
-                lf('Battle.startFadeOut', Scene_Battle.prototype.startFadeOut);
-                lf('Battle.createFade', Scene_Battle.prototype.createFadeSprite);
-                lf('Battle.createBg', Scene_Battle.prototype.createDisplayObjects);
-            }
-            if (typeof Spriteset_Battle !== 'undefined') {
-                lf('SS_Battle.createBB', Spriteset_Battle.prototype.createBattleback);
-                lf('SS_Battle.update', Spriteset_Battle.prototype.update);
-            }
-            // --- Print exact current Graphics/SceneManager dims ---
-            logLine('DIMS: G=' + Graphics.width + 'x' + Graphics.height + ' box=' + Graphics.boxWidth + 'x' + Graphics.boxHeight +
-                ' SM=' + SceneManager._screenWidth + 'x' + SceneManager._screenHeight + ' box=' + SceneManager._boxWidth + 'x' + SceneManager._boxHeight);
-        } catch (e) { logLine('CAT ERR: ' + e); }
-    }
 
     // --- Core transform & dimension helpers ---
     function shiftWorldTransformX(node, dx) {
@@ -697,29 +266,8 @@
     };
 
     var _Spriteset_Map_updateTilemap = Spriteset_Map.prototype.updateTilemap;
-    var _tmXLogCount = 0;
     Spriteset_Map.prototype.updateTilemap = function() {
         _Spriteset_Map_updateTilemap.call(this);
-        if (this._tilemap && !this._tilemap.__wsXTrapped) {
-            this._tilemap.__wsXTrapped = true;
-            try {
-                var tmRef = this._tilemap;
-                var _val = tmRef.x || 0;
-                Object.defineProperty(tmRef, 'x', {
-                    configurable: true,
-                    enumerable: true,
-                    get: function() { return _val; },
-                    set: function(v) {
-                        if (Math.abs(v) > 5 && _tmXLogCount < 12) {
-                            _tmXLogCount++;
-                            var mid = (typeof $gameMap !== 'undefined' && $gameMap) ? $gameMap.mapId() : '?';
-                            logLine('TM_X_SET map=' + mid + ' ' + _val + ' -> ' + v + ' | ' + String((new Error()).stack || '').replace(/\s+/g, ' ').slice(0, 350));
-                        }
-                        _val = v;
-                    }
-                });
-            } catch (e) { logLine('TM_TRAP ERR: ' + e); }
-        }
         if (this._tilemap && typeof $gameMap !== 'undefined' && $gameMap && !($gameMap.isLoopHorizontal && $gameMap.isLoopHorizontal())) {
             if (this._tilemap.__wsPadPx > 0) {
                 // Zero-shift extended tilemap: shift ONLY tilemap.origin.x by +padPx so orig col 0 stays aligned with all events/NPCs!
@@ -741,25 +289,6 @@
             }
         }
     };
-
-    function logCamState(tag) {
-        try {
-            if (!$gameMap) return;
-            var camKeys = Object.keys($gameMap).filter(function(k) { return /cam|zoom|off|disp|focus|lock|shift|galv/i.test(k); });
-            var kv = [];
-            for (var i = 0; i < camKeys.length; i++) {
-                var v = $gameMap[camKeys[i]];
-                if (typeof v === 'number' || typeof v === 'boolean' || typeof v === 'string' || v === null || v === undefined) {
-                    kv.push(camKeys[i] + '=' + v);
-                } else {
-                    kv.push(camKeys[i] + '={' + (v.constructor ? v.constructor.name : typeof v) + '}');
-                }
-            }
-            var cx = $gamePlayer && $gamePlayer.centerX ? $gamePlayer.centerX() : '?';
-            var cy = $gamePlayer && $gamePlayer.centerY ? $gamePlayer.centerY() : '?';
-            logLine('CAM_STATE[' + tag + '] map=' + $gameMap.mapId() + ' pl.cX=' + cx + ' pl.cY=' + cy + ' | ' + kv.join(', '));
-        } catch (e) {}
-    }
 
     var _Scene_Base_createWindowLayer = Scene_Base.prototype.createWindowLayer;
     Scene_Base.prototype.createWindowLayer = function() {
@@ -794,27 +323,6 @@
         if (typeof Scene_OmoMenuSkill !== 'undefined') {
             wrapWithWidth(Scene_OmoMenuSkill.prototype, 'createHelpWindow', SAFE_WIDTH - 10); // 630 - 175 = 455!
             wrapWithWidth(Scene_OmoMenuSkill.prototype, 'showSkillListWindow', SAFE_WIDTH - 10);
-            if (typeof Scene_OmoMenuSkill.prototype.onActorEquipSkillWindowCancel === 'function' && !Scene_OmoMenuSkill.prototype.onActorEquipSkillWindowCancel.__wsTraced) {
-                var origCancel = Scene_OmoMenuSkill.prototype.onActorEquipSkillWindowCancel;
-                var tracedCancel = function() {
-                    logLine('SKILL_CANCEL_START q=' + (this._queue ? this._queue.length : '?') + ' wm=' + this._waitMode +
-                        ' stAct=' + (this._statusWindow ? this._statusWindow.active : '?') +
-                        ' eqAct=' + (this._actorSkillEquipWindow ? this._actorSkillEquipWindow.active : '?') +
-                        ' lsAct=' + (this._actorSkillListWindow ? this._actorSkillListWindow.active : '?'));
-                    try {
-                        var ret = origCancel.apply(this, arguments);
-                        logLine('SKILL_CANCEL_END q=' + (this._queue ? this._queue.length : '?') + ' wm=' + this._waitMode +
-                            ' stAct=' + (this._statusWindow ? this._statusWindow.active : '?') +
-                            ' eqAct=' + (this._actorSkillEquipWindow ? this._actorSkillEquipWindow.active : '?'));
-                        return ret;
-                    } catch (e) {
-                        logLine('SKILL_CANCEL_ERR: ' + e + ' | ' + String((e && e.stack) || '').replace(/\s+/g, ' ').slice(0, 300));
-                        throw e;
-                    }
-                };
-                tracedCancel.__wsTraced = true;
-                Scene_OmoMenuSkill.prototype.onActorEquipSkillWindowCancel = tracedCancel;
-            }
         }
         if (typeof Scene_OmoMenuEquip !== 'undefined') {
             wrapWithWidth(Scene_OmoMenuEquip.prototype, 'createHelpWindow', SAFE_WIDTH - 10);
@@ -1029,28 +537,17 @@
     // lighting_overlay.png is 1920x960, BUT only [0..640] (or the current 640px frame) has painted lighting!
     // Widening frame.width to 854 still left [640..854] empty/dark (verified on BASIL'S MEADOW screenshot!).
     // Fix: keep frame.width at its painted 640px width and scale X smoothly to fill 854px (1.334x).
-    var _litAlphaLogged = false;
     function stretchWideOverlayFrame(spr, pic) {
         if (!spr || !pic || !spr.bitmap || !spr.bitmap.isReady()) return;
         if (!isOverlayPicture(pic, spr)) return;
         var bw = spr.bitmap.width;
         if (bw < TARGET_WIDTH || !spr._frame) return;
         var fw = spr._frame.width || 0;
-        if (!_litAlphaLogged && typeof spr.bitmap.getAlphaPixel === 'function' && /lighting_overlay/i.test(pic.name ? pic.name() : '')) {
-            _litAlphaLogged = true;
-            try {
-                logLine('LIGHT_ALPHA bmp=' + bw + 'x' + spr.bitmap.height + ' frame=' + spr._frame.x + ',' + spr._frame.y + ',' + fw + ',' + spr._frame.height +
-                    ' a(100)=' + spr.bitmap.getAlphaPixel(100, 100) + ' a(600)=' + spr.bitmap.getAlphaPixel(600, 100) +
-                    ' a(700)=' + spr.bitmap.getAlphaPixel(700, 100) + ' a(800)=' + spr.bitmap.getAlphaPixel(800, 100) +
-                    ' px(100)=' + spr.bitmap.getPixel(100, 100) + ' px(700)=' + spr.bitmap.getPixel(700, 100));
-            } catch (e) {}
-        }
         if (fw >= 600 && fw < TARGET_WIDTH) {
             spr.scale.x = Math.max(spr.scale.x, TARGET_WIDTH / fw);
         }
     }
 
-    var _picSeen = {};
     var _Sprite_Picture_updatePosition = Sprite_Picture.prototype.updatePosition;
     Sprite_Picture.prototype.updatePosition = function() {
         _Sprite_Picture_updatePosition.call(this);
@@ -1118,15 +615,6 @@
             this.scale.y = Math.max(this.scale.y, TARGET_HEIGHT / bh);
         } else if (lb) {
             this.scale.x = Math.max(this.scale.x, TARGET_WIDTH / bw);
-        }
-        if (pname && !_picSeen[pname] && (bw >= 400 || ov || lb || isEscapePic || isCurtainDrop || isWorldPic)) {
-            _picSeen[pname] = true;
-            var pKeys = isWorldPic ? (' keys=' + Object.keys(pic).join(',')) : '';
-            logLine('PIC "' + pname + '" id=' + (this._pictureId || '?') + ' bmp=' + bw + 'x' + bh +
-                ' orig=' + pic.origin() + ' bm=' + pic.blendMode() + ' op=' + Math.round(pic.opacity()) +
-                ' ov=' + ov + ' lb=' + lb + ' wp=' + isWorldPic + ' xy=' + Math.round(pic.x()) + ',' + Math.round(pic.y()) +
-                ' sc=' + this.scale.x.toFixed(2) + 'x' + this.scale.y.toFixed(2) +
-                ' p.x=' + (this.parent ? Math.round(this.parent.x || 0) : '?') + ' ' + wtStr(this) + pKeys);
         }
     };
 
@@ -1492,7 +980,7 @@
                     }
                 }
             }
-        } catch (e) { logLine('EXT_TD ERR: ' + e); extInfo = null; }
+        } catch (e) { extInfo = null; }
         try {
             _Spriteset_Map_createTilemap.call(this);
         } finally {
@@ -1500,7 +988,7 @@
                 try {
                     if (origDesc) Object.defineProperty($gameMap, 'tiledData', origDesc);
                     else delete $gameMap.tiledData;
-                } catch (e) { logLine('EXT_RESTORE ERR: ' + e); }
+                } catch (e) {}
             }
         }
         if (this._tilemap) {
@@ -1510,7 +998,6 @@
                 this._tilemap.__wsPadTiles = extInfo.pad;
                 this._tilemap.__wsPadPx = extInfo.padPx;
                 this._tilemap.__wsExtW = extInfo.extW;
-                logLine('EXT_TILEMAP map=' + $gameMap.mapId() + ' origW=' + $gameMap.width() + ' pad=' + extInfo.pad + ' extW=' + extInfo.extW + ' mode=' + (NARROW_EXTEND_MODES[$gameMap.mapId()] || 'smart'));
             }
         }
     };
@@ -1525,7 +1012,6 @@
     };
 
     // Fix #7 (Supermarket) & #11 (Basil's House) flicker: Omori hardcoded 320 (640/2) for _ambienceLightPadding2Sprite!
-    var _ambLogged = false;
     if (typeof Spriteset_Map !== 'undefined' && typeof Spriteset_Map.prototype.updateLightAmbienceOverlay === 'function') {
         var _SS_Map_updateLightAmb = Spriteset_Map.prototype.updateLightAmbienceOverlay;
         Spriteset_Map.prototype.updateLightAmbienceOverlay = function() {
@@ -1539,10 +1025,6 @@
                 }
                 if (p1 && p1.bitmap && p1.bitmap.width > 0 && p1.width < TARGET_WIDTH) {
                     p1.scale.x = Math.max(p1.scale.x, TARGET_WIDTH / p1.bitmap.width);
-                }
-                if (!_ambLogged) {
-                    _ambLogged = true;
-                    logLine('AMB_OVERLAY: ov=' + describeObj(this._ambienceLightOverlaySprite) + ' p1=' + describeObj(p1) + ' p2=' + describeObj(p2));
                 }
             }
         };
@@ -1598,7 +1080,6 @@
         }
     }
 
-    var _goLogged = false;
     function fixGameoverScene(scene) {
         if (!scene) return;
         if (scene._backSprite && scene._backSprite.bitmap && scene._backSprite.bitmap.width > 0 && scene._backSprite.bitmap.width < TARGET_WIDTH) {
@@ -1618,10 +1099,6 @@
             if (!c) continue;
             var cn = (c.constructor && c.constructor.name) || '';
             if (cn === 'Sprite_WindowCustomCursor') {
-                if (!c.__wsGoLogged && c.x > 0) {
-                    c.__wsGoLogged = true;
-                    logLine('GO_CUR raw x=' + Math.round(c.x) + ' y=' + Math.round(c.y));
-                }
                 // Shift only once if still in 640px space (below shifted YES button at ~353)
                 if (!c.__wsGoFixed && c.x > 0 && c.x < 330) {
                     c.__wsGoFixed = true;
@@ -1642,14 +1119,6 @@
                 c.__wsGoFixed = true;
                 c.x = OFFSET_X;
             }
-        }
-        if (!_goLogged && scene._retryQuestion) {
-            _goLogged = true;
-            var gKeys = Object.keys(scene).filter(function(k) { return /retry|yes|no|cursor|question|select|text/i.test(k); });
-            logLine('GO_KEYS: ' + gKeys.map(function(k) {
-                var v = scene[k];
-                return k + '=' + (v && typeof v === 'object' ? (v.constructor.name + '@' + Math.round(v.x || 0) + ',' + Math.round(v.y || 0) + ' w=' + (v.width || '?')) : String(v));
-            }).join(' | '));
         }
     }
 
@@ -1708,7 +1177,6 @@
         }
     }
 
-    var _escLogged = false;
     function updateBattleEscapePillarbox(scene) {
         if (!scene) return;
         var runOpacity = 0;
@@ -1782,14 +1250,9 @@
                 scene.__wsEscRight.scale.y = TARGET_HEIGHT;
                 scene.__wsEscRight.opacity = Math.round(Math.min(255, runOpacity));
             }
-            if (showBars && runOpacity >= 200 && !_escLogged) {
-                _escLogged = true;
-                logLine('ESC_BARS op=' + Math.round(runOpacity) + ' sc=' + scaleX.toFixed(2) + ' barL=' + barL + ' barR=' + barR);
-            }
         }
     }
 
-    var _battleHelpLogged = false;
     function centerBattleTopWindow(win, scene) {
         if (!win || !win.width || win.width <= 0 || win.width >= TARGET_WIDTH) return;
         var p = win.parent;
@@ -1810,12 +1273,6 @@
         // Fix double top box in battle: center both _helpWindow (was at 142!) and _logWindow (at 247!) on x=427
         centerBattleTopWindow(scene._helpWindow, scene);
         centerBattleTopWindow(scene._logWindow, scene);
-        if (!_battleHelpLogged && scene._helpWindow && scene._helpWindow.visible) {
-            _battleHelpLogged = true;
-            logLine('BATTLE_HELP help=' + describeObj(scene._helpWindow) + ' p=' + (scene._helpWindow.parent ? scene._helpWindow.parent.constructor.name : '?') +
-                ' | log=' + describeObj(scene._logWindow) + ' p=' + (scene._logWindow && scene._logWindow.parent ? scene._logWindow.parent.constructor.name : '?') +
-                ' | skill=' + describeObj(scene._skillWindow) + ' | item=' + describeObj(scene._itemWindow));
-        }
         fixFullScreenTransitionSprites(scene);
         updateBattleEscapePillarbox(scene);
         fixDialogueWindows(scene);
@@ -1825,10 +1282,6 @@
             if (scene._spriteset._battleField) lockContainerOffset(scene._spriteset._battleField, OFFSET_X);
         }
     }
-
-    var _seenScenes = {};
-    var _seenMaps = {};
-    var _originSave = null;
 
     var _Scene_Base_start = Scene_Base.prototype.start;
     Scene_Base.prototype.start = function() {
@@ -1842,17 +1295,6 @@
         else if (cname === 'Scene_OmoriPhotoAlbum') fixPhotoAlbumScene(this);
         else if (/Gameover|GameOver|Death/i.test(cname)) fixGameoverScene(this);
         else fixDialogueWindows(this);
-        if (this instanceof Scene_Map) {
-            dumpFullCatalog();
-            if (!_originSave && $gameMap && $gameMap._mapId && $gamePlayer) {
-                _originSave = { mapId: $gameMap.mapId(), x: $gamePlayer.x, y: $gamePlayer.y };
-            }
-        }
-        if (/Menu|Item|Skill|Equip|Status|PhotoAlbum|Gameover|GameOver|Death/i.test(cname) && !_seenScenes[cname]) {
-            _seenScenes[cname] = true;
-            var s = this;
-            setTimeout(function() { if (SceneManager._scene === s) dumpFullScene('AUTO_' + cname); }, 350);
-        }
     };
 
     var _Scene_Base_update = Scene_Base.prototype.update;
@@ -1868,374 +1310,7 @@
         else fixDialogueWindows(this);
         if (this instanceof Scene_Map) {
             updateCutscenePillarbox(this);
-            if (typeof $gameMap !== 'undefined' && $gameMap && $gameMap._mapId) {
-                var mid = $gameMap.mapId();
-                if (!_seenMaps[mid]) {
-                    _seenMaps[mid] = true;
-                    var selfMap = this;
-                    setTimeout(function() { if (SceneManager._scene === selfMap) dumpFullScene('AUTO_MAP_' + mid); }, 500);
-                }
-            }
         }
     };
 
-    // =========================================================================
-    // DEBUG TOOLBOX (F1 panel + F2/F3/F5/F6/F7/F8/F9/F10, F4 untouched!)
-    // =========================================================================
-    function findMaps(regex) {
-        var res = [];
-        if (typeof $dataMapInfos !== 'undefined' && $dataMapInfos) {
-            for (var i = 1; i < $dataMapInfos.length; i++) {
-                var m = $dataMapInfos[i];
-                if (m && m.name && regex.test(m.name)) res.push(i);
-            }
-        }
-        return res;
-    }
-
-    function mapLabel(id) {
-        return id + ':' + (($dataMapInfos && $dataMapInfos[id]) ? $dataMapInfos[id].name.trim() : '?');
-    }
-
-    function saveOrigin() {
-        if (!$gameMap || !$gamePlayer) return;
-        if (!_originSave) _originSave = { mapId: $gameMap.mapId(), x: $gamePlayer.x, y: $gamePlayer.y };
-    }
-
-    var _wsDebugSpawnPending = false;
-    function findGoodSpawnTile() {
-        try {
-            if (typeof $gameMap === 'undefined' || !$gameMap) return null;
-            var w = $gameMap.width(), h = $gameMap.height();
-            if (!w || !h) return null;
-            var td = $gameMap.tiledData;
-            var baseLayer = null;
-            if (td && td.layers) {
-                for (var li = 0; li < td.layers.length; li++) {
-                    var ly = td.layers[li];
-                    if (ly && ly.type === 'tilelayer' && ly.visible !== false && Array.isArray(ly.data)) {
-                        baseLayer = ly; break;
-                    }
-                }
-            }
-            var cx = Math.floor(w / 2), cy = Math.floor(h / 2);
-            var fallback = null;
-            var maxR = Math.max(w, h);
-            for (var r = 0; r <= maxR; r++) {
-                for (var dy = -r; dy <= r; dy++) {
-                    var y = cy + dy;
-                    if (y < 1 || y >= h - 1) continue;
-                    for (var dx = -r; dx <= r; dx++) {
-                        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
-                        var x = cx + dx;
-                        if (x < 1 || x >= w - 1) continue;
-                        var hasTile = true;
-                        if (baseLayer && baseLayer.data) {
-                            hasTile = baseLayer.data[y * w + x] > 0;
-                        }
-                        if (!hasTile) continue;
-                        if (!fallback) fallback = { x: x, y: y };
-                        if ($gameMap.isPassable(x, y, 2) || $gameMap.isPassable(x, y, 4) || $gameMap.isPassable(x, y, 6) || $gameMap.isPassable(x, y, 8)) {
-                            return { x: x, y: y };
-                        }
-                    }
-                }
-            }
-            return fallback;
-        } catch (e) { return null; }
-    }
-
-    var _Scene_Map_onMapLoaded = Scene_Map.prototype.onMapLoaded;
-    Scene_Map.prototype.onMapLoaded = function() {
-        _Scene_Map_onMapLoaded.call(this);
-        if (_wsDebugSpawnPending) {
-            _wsDebugSpawnPending = false;
-            try {
-                if ($gameMap && $gameMap._interpreter) $gameMap._interpreter.clear();
-                if ($gameMap) { $gameMap.camTarget = $gamePlayer; $gameMap.camNorm = true; }
-                var spot = findGoodSpawnTile();
-                if (spot && $gamePlayer) {
-                    $gamePlayer.locate(spot.x, spot.y);
-                    $gamePlayer.center(spot.x, spot.y);
-                    logLine('DBG_SPAWN map=' + $gameMap.mapId() + ' -> ' + spot.x + ',' + spot.y);
-                }
-                if (typeof $gameScreen !== 'undefined' && $gameScreen) {
-                    $gameScreen.clearPictures();
-                    $gameScreen.startFadeIn(1);
-                    $gameScreen.startTint([0, 0, 0, 0], 1);
-                }
-            } catch (e) { logLine('DBG_SPAWN ERR: ' + e); }
-        }
-    };
-
-    function teleportTo(mapId, x, y) {
-        if (!mapId || !$gamePlayer) return;
-        saveOrigin();
-        try {
-            if ($gameMap && $gameMap._interpreter) $gameMap._interpreter.clear();
-            if ($gameMap) { $gameMap.camTarget = $gamePlayer; $gameMap.camNorm = true; }
-            if (typeof $gameScreen !== 'undefined' && $gameScreen) {
-                $gameScreen.clearPictures();
-                $gameScreen.startFadeIn(1);
-                $gameScreen.startTint([0, 0, 0, 0], 1);
-            }
-        } catch (e) {}
-        _wsDebugSpawnPending = (x === undefined || y === undefined);
-        $gamePlayer.reserveTransfer(mapId, x !== undefined ? x : 10, y !== undefined ? y : 10, 2, 0);
-        if (!(SceneManager._scene instanceof Scene_Map)) SceneManager.goto(Scene_Map);
-        showToast('TP -> ' + mapLabel(mapId));
-        logLine('TP -> ' + mapLabel(mapId));
-    }
-
-    function returnOrigin() {
-        if (!_originSave) { showToast('No origin saved yet'); return; }
-        $gamePlayer.reserveTransfer(_originSave.mapId, _originSave.x, _originSave.y, 2, 0);
-        if (!(SceneManager._scene instanceof Scene_Map)) SceneManager.goto(Scene_Map);
-        showToast('Returned -> ' + mapLabel(_originSave.mapId));
-    }
-
-    var _catIdx = {};
-    function cycleGroup(key, ids) {
-        if (!ids || !ids.length) { showToast(key + ': no maps'); return; }
-        var idx = (_catIdx[key] || 0) % ids.length;
-        _catIdx[key] = idx + 1;
-        teleportTo(ids[idx]);
-        showToast(key + ' (' + (idx + 1) + '/' + ids.length + '): ' + mapLabel(ids[idx]));
-    }
-
-    // Final verification batch: the 2 fixes from this round (384 Secret Lake, 322 Fear of Heights) + 324 Fear of Drowning + 168 Theater
-    var MAP_GROUPS = [
-        { key: 'Secret Lake Fix (384)',   ids: [384] },
-        { key: 'Fear of Heights (322)',   ids: [322] },
-        { key: 'Theater Check (168)',     ids: [168] },
-        { key: 'Fear of Drowning (324)',  ids: [324] }
-    ];
-
-    var _menuCycle = 0;
-    function openMenuCycle() {
-        var targets = [
-            { name: 'Scene_Menu',         cls: typeof Scene_Menu !== 'undefined' ? Scene_Menu : null },
-            { name: 'Scene_OmoMenuItem',  cls: typeof Scene_OmoMenuItem !== 'undefined' ? Scene_OmoMenuItem : null },
-            { name: 'Scene_OmoMenuSkill', cls: typeof Scene_OmoMenuSkill !== 'undefined' ? Scene_OmoMenuSkill : null },
-            { name: 'Scene_OmoMenuEquip', cls: typeof Scene_OmoMenuEquip !== 'undefined' ? Scene_OmoMenuEquip : null }
-        ].filter(function(t) { return !!t.cls; });
-        if (!targets.length) { showToast('No menu classes found'); return; }
-        var t = targets[_menuCycle % targets.length];
-        _menuCycle++;
-        SceneManager.push(t.cls);
-        showToast('F6: ' + t.name + ' (' + _menuCycle + '/' + targets.length + ')');
-    }
-
-    var _albumIds = [876, 914, 889];
-    var _albumIdx = 0;
-    function openAlbum(idOverride) {
-        var id = idOverride || _albumIds[_albumIdx % _albumIds.length];
-        if (!idOverride) _albumIdx++;
-        var item = $dataItems && $dataItems[id];
-        if (!item || !item.meta || !item.meta.AlbumGroup) {
-            showToast('Album item ' + id + ' missing'); return;
-        }
-        SceneManager.push(Scene_OmoriPhotoAlbum);
-        SceneManager.prepareNextScene(item, 1, 0, 1);
-        showToast('Album ' + id + ': ' + item.name);
-    }
-
-    function wipePartyForGameover() {
-        try {
-            $gameParty.members().forEach(function(m) {
-                m.setHp(0);
-                m.addState(1); // Death state
-                if (typeof m.refresh === 'function') m.refresh();
-            });
-            if (typeof BattleManager !== 'undefined') {
-                if (typeof BattleManager.checkGameover === 'function') BattleManager.checkGameover();
-                if (typeof BattleManager.update === 'function' && $gameParty.isAllDead()) {
-                    try { BattleManager.processDefeat(); } catch (e) {}
-                }
-            }
-            showToast('F3: Party wiped -> real Game Over (Retry YES/NO)');
-        } catch (e) { logLine('GO_WIPE ERR: ' + e); }
-    }
-
-    function openGameover() {
-        if (SceneManager._scene instanceof Scene_Battle) {
-            wipePartyForGameover();
-            return;
-        }
-        if (SceneManager._scene instanceof Scene_Map && !SceneManager.isSceneChanging()) {
-            BattleManager.setup(20, false, false); // SproutMole x1, canLose=false -> real Game Over with Retry
-            BattleManager.setEventCallback(function() {});
-            SceneManager.push(Scene_Battle);
-            showToast('F3: Battle started -> wiping party for real Game Over...');
-            var tries = 0;
-            var timer = setInterval(function() {
-                tries++;
-                if (SceneManager._scene instanceof Scene_Battle && !SceneManager.isSceneChanging() &&
-                    (tries >= 6 || (typeof BattleManager !== 'undefined' && (BattleManager._phase === 'input' || BattleManager._phase === 'turn')))) {
-                    clearInterval(timer);
-                    wipePartyForGameover();
-                } else if (tries >= 20 || !(SceneManager._scene instanceof Scene_Battle || SceneManager.isSceneChanging())) {
-                    clearInterval(timer);
-                }
-            }, 250);
-            return;
-        }
-        var cls = (typeof Scene_OmoriGameOver !== 'undefined') ? Scene_OmoriGameOver : (typeof Scene_Gameover !== 'undefined' ? Scene_Gameover : null);
-        if (cls) { SceneManager.push(cls); showToast('F3: Opening ' + cls.name); }
-    }
-
-    function battleTestOrEscape() {
-        if (SceneManager._scene instanceof Scene_Battle) {
-            try {
-                if (typeof BattleManager !== 'undefined' && typeof BattleManager.processEscape === 'function') {
-                    BattleManager._escapeRatio = 100;
-                    BattleManager._escapeByCommand = true;
-                    BattleManager._escapeAnimationPlayed = false;
-                    BattleManager.processEscape();
-                    showToast('F2: Forced Escape (#4)');
-                }
-            } catch (e) { logLine('ESC ERR: ' + e); }
-        } else if (SceneManager._scene instanceof Scene_Map && !SceneManager.isSceneChanging()) {
-            BattleManager.setup(20, true, true); // SproutMole x1
-            BattleManager.setEventCallback(function() {});
-            SceneManager.push(Scene_Battle);
-            showToast('F2: Battle start (#5) — press F2 again to Escape (#4)');
-        }
-    }
-
-    var SWEEP_MAPS = [
-        75, 76, 88, 89,       // #1 Crossroads (Day/Sunset), Neighbour's Room, Stump Entrance
-        40, 41, 43,           // #8 Church (Day/Interior/Sunset)
-        55, 56,               // #7 Shopping Center, Othermart
-        46, 50, 80,           // #11 Basil's House (Day/Sunset/Night)
-        97, 98, 310,          // Old Shoe Entrance/Interior, Basil's Meadow
-        14, 18, 313, 314,     // #12 Player's House, Long Staircase, Player's Room (BEFORE 78!)
-        168, 171,             // #14 Theater, Sweetheart's Castle Stage
-        172, 173, 177, 178,   // #15 Foyer, Left Hall, Right Hall, Ballroom
-        169, 394,             // Garden, Garden Edge (3rd knight lighting)
-        87, 308, 388          // #13 White Space 1/2/3
-    ];
-
-    var _sweepRunning = false;
-    function runAutoSweep() {
-        if (_sweepRunning) { showToast('Auto-sweep already running'); return; }
-        _sweepRunning = true;
-        saveOrigin();
-        var steps = [];
-        // 1) Real OMORI Menus (no unused vanilla Scene_Status!)
-        var menuDefs = [
-            { name: 'Scene_Menu',         cls: typeof Scene_Menu !== 'undefined' ? Scene_Menu : null },
-            { name: 'Scene_OmoMenuItem',  cls: typeof Scene_OmoMenuItem !== 'undefined' ? Scene_OmoMenuItem : null },
-            { name: 'Scene_OmoMenuSkill', cls: typeof Scene_OmoMenuSkill !== 'undefined' ? Scene_OmoMenuSkill : null },
-            { name: 'Scene_OmoMenuEquip', cls: typeof Scene_OmoMenuEquip !== 'undefined' ? Scene_OmoMenuEquip : null }
-        ];
-        menuDefs.forEach(function(md) {
-            if (typeof md.cls === 'function') {
-                steps.push({ label: md.name, fn: function() { SceneManager.push(md.cls); } });
-                steps.push({ label: 'dump ' + md.name, fn: function() { dumpFullScene('SWEEP_' + md.name); SceneManager.pop(); } });
-            }
-        });
-        // 2) Photo Albums (DW 876, FA 914, BS 889)
-        [876, 914, 889].forEach(function(aid) {
-            if ($dataItems && $dataItems[aid] && $dataItems[aid].meta && $dataItems[aid].meta.AlbumGroup) {
-                steps.push({ label: 'Album ' + aid, fn: function() { SceneManager.push(Scene_OmoriPhotoAlbum); SceneManager.prepareNextScene($dataItems[aid], 1, 0, 1); } });
-                steps.push({ label: 'dump Album ' + aid, fn: function() { dumpFullScene('SWEEP_ALBUM_' + aid); SceneManager.pop(); } });
-            }
-        });
-        // 3) Exact reported bug maps from ALL_MAPS
-        SWEEP_MAPS.forEach(function(mid) {
-            steps.push({ label: 'Map ' + mapLabel(mid), fn: function() {
-                try { if ($gameMap && $gameMap._interpreter) $gameMap._interpreter.clear(); } catch (e) {}
-                $gamePlayer.reserveTransfer(mid, 10, 10, 2, 0);
-                if (!(SceneManager._scene instanceof Scene_Map)) SceneManager.goto(Scene_Map);
-            } });
-            steps.push({ label: 'dump Map ' + mid, fn: function() {
-                dumpFullScene('SWEEP_MAP_' + mid);
-                if (mid === 313 || mid === 314 || mid === 168 || mid === 308 || mid === 55 || mid === 46) {
-                    logCamState('SWEEP_' + mid);
-                }
-            } });
-        });
-        // 4) Return to origin
-        steps.push({ label: 'Restore origin', fn: function() { returnOrigin(); } });
-
-        var idx = 0;
-        function next() {
-            if (idx >= steps.length) {
-                _sweepRunning = false;
-                showToast('AUTO-SWEEP DONE! Saved to latest.log', 5000);
-                logLine('===== AUTO-SWEEP COMPLETE (' + steps.length + ' steps) =====');
-                return;
-            }
-            var st = steps[idx++];
-            showToast('SWEEP ' + idx + '/' + steps.length + ': ' + st.label, 900);
-            try { st.fn(); } catch (e) { logLine('SWEEP ERR @' + st.label + ': ' + e); }
-            var delay = /^Map /.test(st.label) ? 1200 : 750;
-            setTimeout(next, delay);
-        }
-        logLine('===== AUTO-SWEEP START (' + steps.length + ' steps) =====');
-        next();
-    }
-
-    function togglePanel() {
-        var panel = document.getElementById('wsDebugPanel');
-        if (panel) {
-            panel.style.display = (panel.style.display === 'none') ? 'block' : 'none';
-            return;
-        }
-        panel = document.createElement('div');
-        panel.id = 'wsDebugPanel';
-        panel.style.cssText = 'position:fixed;top:8px;left:8px;z-index:100000;background:rgba(10,10,16,0.92);color:#fff;font:12px monospace;padding:8px;border:2px solid #fff;max-height:92vh;overflow-y:auto;width:270px;pointer-events:auto;';
-        panel.addEventListener('mousedown', function(e) { e.stopPropagation(); });
-        panel.addEventListener('click', function(e) { e.stopPropagation(); });
-
-        var title = document.createElement('div');
-        title.style.cssText = 'font-weight:bold;margin-bottom:6px;border-bottom:1px solid #666;padding-bottom:4px;';
-        title.textContent = 'OMORI 16:9 Debug Toolbox (F1 hide)';
-        panel.appendChild(title);
-
-        function addBtn(label, bg, fn) {
-            var b = document.createElement('button');
-            b.textContent = label;
-            b.style.cssText = 'display:block;width:100%;text-align:left;margin:3px 0;padding:4px 6px;background:' + (bg || '#222') + ';color:#fff;border:1px solid #888;cursor:pointer;font:11px monospace;';
-            b.onclick = function(e) { e.stopPropagation(); e.preventDefault(); try { fn(); } catch (err) { logLine('BTN ERR: ' + err); } };
-            panel.appendChild(b);
-        }
-
-        addBtn('⚡ AUTO-SWEEP (all maps+menus -> log)', '#1a5a2a', function() { panel.style.display = 'none'; runAutoSweep(); });
-        addBtn('F7: Dump Current Scene', '#2c3e66', function() { dumpFullScene('F7_BTN'); logCamState('F7_BTN'); showToast('Dumped to latest.log'); });
-        addBtn('F2: Battle Start / Force Escape', '#5a2222', battleTestOrEscape);
-        addBtn('F3: Game Over / Death Screen (#16)', '#5a2244', openGameover);
-        addBtn('F6: Escape Menu / Sub-menus (#3,#6)', '#443366', openMenuCycle);
-        addBtn('Album #1 Dreamworld (876)', '#224455', function() { openAlbum(876); });
-        addBtn('Album #2 Faraway (914) (#9)', '#224455', function() { openAlbum(914); });
-        addBtn('Album #3 BlackSpace (889)', '#224455', function() { openAlbum(889); });
-        MAP_GROUPS.forEach(function(g) {
-            addBtn('Map: ' + g.key, '#282828', function() { cycleGroup(g.key, g.ids); });
-        });
-        addBtn('F9: Return to Origin', '#444411', returnOrigin);
-        addBtn('Close (F1)', '#333', function() { panel.style.display = 'none'; });
-
-        document.body.appendChild(panel);
-    }
-
-    var _f8Idx = 0;
-    window.addEventListener('keydown', function(ev) {
-        try {
-            var k = ev.key, kc = ev.keyCode;
-            if (k === 'F1' || kc === 112) { ev.preventDefault(); togglePanel(); }
-            else if (k === 'F2' || kc === 113) { ev.preventDefault(); battleTestOrEscape(); }
-            else if (k === 'F3' || kc === 114) { ev.preventDefault(); openGameover(); }
-            else if (k === 'F5' || kc === 116) { ev.preventDefault(); openAlbum(); }
-            else if (k === 'F6' || kc === 117) { ev.preventDefault(); openMenuCycle(); }
-            else if (k === 'F7' || kc === 118) { dumpFullScene('F7'); logCamState('F7'); showToast('F7: Saved to latest.log'); try { if (typeof SoundManager !== 'undefined') SoundManager.playOk(); } catch (e) {} }
-            else if (k === 'F8' || kc === 119) {
-                var g = MAP_GROUPS[_f8Idx % MAP_GROUPS.length];
-                _f8Idx++;
-                cycleGroup(g.key, g.ids);
-            }
-            else if (k === 'F9' || kc === 120) { returnOrigin(); }
-            else if (k === 'F10' || kc === 121) { ev.preventDefault(); runAutoSweep(); }
-        } catch (e) { logLine('KEY ERR: ' + e); }
-    });
 })();
