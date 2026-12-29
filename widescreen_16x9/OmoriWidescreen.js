@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.14-exp (branch exp/map-edge-extension) — FIX Skill/Equip X-cancel softlock: stop locking Help/List .x every frame & patch show/hideInfoWindow move targets directly!
+// v1.5.15-exp (branch exp/map-edge-extension) — F3 triggers real battle party-wipe -> authentic GameOver Retry YES/NO + cursor centering & full retry dump
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -225,6 +225,12 @@
                 lf('Scene_Gameover.create', Scene_Gameover.prototype.create);
                 lf('Scene_Gameover.createBg', Scene_Gameover.prototype.createBackground);
                 lf('Scene_Gameover.createRetry', Scene_Gameover.prototype.createRetryWindows);
+                if (Scene_Gameover.prototype.createRetryWindows) {
+                    logLine('FULL GO.createRetry: ' + Scene_Gameover.prototype.createRetryWindows.toString().replace(/\s+/g, ' '));
+                }
+                if (Scene_Gameover.prototype.update) {
+                    logLine('FULL GO.update: ' + Scene_Gameover.prototype.update.toString().replace(/\s+/g, ' ').slice(0, 1200));
+                }
             }
             if (typeof Scene_OmoriPhotoAlbum !== 'undefined') {
                 lf('PhotoAlbum.createLegend', Scene_OmoriPhotoAlbum.prototype.createLegendWindow);
@@ -1592,6 +1598,7 @@
         }
     }
 
+    var _goLogged = false;
     function fixGameoverScene(scene) {
         if (!scene) return;
         if (scene._backSprite && scene._backSprite.bitmap && scene._backSprite.bitmap.width > 0 && scene._backSprite.bitmap.width < TARGET_WIDTH) {
@@ -1608,8 +1615,21 @@
         if (!scene.children) return;
         for (var i = 0; i < scene.children.length; i++) {
             var c = scene.children[i];
-            if (!c || c.__wsGoFixed) continue;
+            if (!c) continue;
             var cn = (c.constructor && c.constructor.name) || '';
+            if (cn === 'Sprite_WindowCustomCursor') {
+                if (!c.__wsGoLogged && c.x > 0) {
+                    c.__wsGoLogged = true;
+                    logLine('GO_CUR raw x=' + Math.round(c.x) + ' y=' + Math.round(c.y));
+                }
+                // Shift only once if still in 640px space (below shifted YES button at ~353)
+                if (!c.__wsGoFixed && c.x > 0 && c.x < 330) {
+                    c.__wsGoFixed = true;
+                    c.x += OFFSET_X;
+                }
+                continue;
+            }
+            if (c.__wsGoFixed) continue;
             if (/^Window_/i.test(cn) && c.width > 0 && c.width <= SAFE_WIDTH) {
                 c.__wsGoFixed = true;
                 if (c === scene._retryQuestion || c.width >= 400) {
@@ -1622,6 +1642,14 @@
                 c.__wsGoFixed = true;
                 c.x = OFFSET_X;
             }
+        }
+        if (!_goLogged && scene._retryQuestion) {
+            _goLogged = true;
+            var gKeys = Object.keys(scene).filter(function(k) { return /retry|yes|no|cursor|question|select|text/i.test(k); });
+            logLine('GO_KEYS: ' + gKeys.map(function(k) {
+                var v = scene[k];
+                return k + '=' + (v && typeof v === 'object' ? (v.constructor.name + '@' + Math.round(v.x || 0) + ',' + Math.round(v.y || 0) + ' w=' + (v.width || '?')) : String(v));
+            }).join(' | '));
         }
     }
 
@@ -2012,11 +2040,48 @@
         showToast('Album ' + id + ': ' + item.name);
     }
 
+    function wipePartyForGameover() {
+        try {
+            $gameParty.members().forEach(function(m) {
+                m.setHp(0);
+                m.addState(1); // Death state
+                if (typeof m.refresh === 'function') m.refresh();
+            });
+            if (typeof BattleManager !== 'undefined') {
+                if (typeof BattleManager.checkGameover === 'function') BattleManager.checkGameover();
+                if (typeof BattleManager.update === 'function' && $gameParty.isAllDead()) {
+                    try { BattleManager.processDefeat(); } catch (e) {}
+                }
+            }
+            showToast('F3: Party wiped -> real Game Over (Retry YES/NO)');
+        } catch (e) { logLine('GO_WIPE ERR: ' + e); }
+    }
+
     function openGameover() {
+        if (SceneManager._scene instanceof Scene_Battle) {
+            wipePartyForGameover();
+            return;
+        }
+        if (SceneManager._scene instanceof Scene_Map && !SceneManager.isSceneChanging()) {
+            BattleManager.setup(20, false, false); // SproutMole x1, canLose=false -> real Game Over with Retry
+            BattleManager.setEventCallback(function() {});
+            SceneManager.push(Scene_Battle);
+            showToast('F3: Battle started -> wiping party for real Game Over...');
+            var tries = 0;
+            var timer = setInterval(function() {
+                tries++;
+                if (SceneManager._scene instanceof Scene_Battle && !SceneManager.isSceneChanging() &&
+                    (tries >= 6 || (typeof BattleManager !== 'undefined' && (BattleManager._phase === 'input' || BattleManager._phase === 'turn')))) {
+                    clearInterval(timer);
+                    wipePartyForGameover();
+                } else if (tries >= 20 || !(SceneManager._scene instanceof Scene_Battle || SceneManager.isSceneChanging())) {
+                    clearInterval(timer);
+                }
+            }, 250);
+            return;
+        }
         var cls = (typeof Scene_OmoriGameOver !== 'undefined') ? Scene_OmoriGameOver : (typeof Scene_Gameover !== 'undefined' ? Scene_Gameover : null);
-        if (!cls) { showToast('GameOver scene not found'); return; }
-        SceneManager.push(cls);
-        showToast('F3: Opening ' + cls.name);
+        if (cls) { SceneManager.push(cls); showToast('F3: Opening ' + cls.name); }
     }
 
     function battleTestOrEscape() {
