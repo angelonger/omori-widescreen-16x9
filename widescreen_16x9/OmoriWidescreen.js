@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.4-exp (branch exp/map-edge-extension) — fix Game_Map.updateScroll camTarget.screenX crash + replace F8 with new untested maps
+// v1.5.5-exp (branch exp/map-edge-extension) — add 'clamp_ground' mode for 190 DEEP WELL ENTRANCE + clear leaked pictures in debug teleportTo()
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -1246,9 +1246,10 @@
         89:  'smart',     // STUMP ENTRANCE         21x30 (672px)
         97:  'smart',     // OLD SHOE ENTRANCE      24x33 (768px)
         310: 'smart',     // BASIL'S MEADOW         25x120 (800px)
-        178: 'clamp',     // BALLROOM               25x43 (800px)
-        313: 'clamp',     // LONG STAIRCASE         21x60 (672px)
-        394: 'pillarbox'  // GARDEN EDGE            17x17 (544px)
+        178: 'clamp',        // BALLROOM               25x43 (800px)
+        190: 'clamp_ground', // DEEP WELL ENTRANCE     25x27 (800px) — clamp water+waterfall, skip sparse edge trees!
+        313: 'clamp',        // LONG STAIRCASE         21x60 (672px)
+        394: 'pillarbox'     // GARDEN EDGE            17x17 (544px)
     };
 
     function buildExtendedTiledData(origTd, mode) {
@@ -1273,7 +1274,10 @@
             }
             var isCollision = (ly.visible === false) || !!(ly.properties && ly.properties.collision);
             var isBaseGround = (li === 0);
-            var layerMode = isCollision ? 'empty' : (mode === 'smart' ? (isBaseGround ? 'clamp' : 'repeat2') : mode);
+            var isWaterGround = isBaseGround || (mode === 'clamp_ground' && /^GROUND\s*-\s*II$/i.test(ly.name || ''));
+            var layerMode = isCollision ? 'empty'
+                : (mode === 'clamp_ground' ? (isWaterGround ? 'clamp' : 'empty')
+                : (mode === 'smart' ? (isBaseGround ? 'clamp' : 'repeat2') : mode));
             var newData = new Array(extW * origH);
             for (var y = 0; y < origH; y++) {
                 var srcRow = y * origW;
@@ -1675,6 +1679,10 @@
         try {
             if ($gameMap && $gameMap._interpreter) $gameMap._interpreter.clear();
             if ($gameMap) { $gameMap.camTarget = $gamePlayer; $gameMap.camNorm = true; }
+            // Clear leaked screen pictures from previous debug map (e.g. Last Resort's dark_overlay 2 at op=255!)
+            if (typeof $gameScreen !== 'undefined' && $gameScreen && typeof $gameScreen.clearPictures === 'function') {
+                $gameScreen.clearPictures();
+            }
         } catch (e) {}
         $gamePlayer.reserveTransfer(mapId, x !== undefined ? x : 10, y !== undefined ? y : 10, 2, 0);
         if (!(SceneManager._scene instanceof Scene_Map)) SceneManager.goto(Scene_Map);
@@ -1698,19 +1706,15 @@
         showToast(key + ' (' + (idx + 1) + '/' + ids.length + '): ' + mapLabel(ids[idx]));
     }
 
-    // Approved maps removed (Church 40/43, Basil's Meadow 310, Castle Halls 173/177).
-    // Now cycling UNTESTED locations across all chapters to catch remaining widescreen bugs!
+    // Focus F8 on 190 DEEP WELL ENTRANCE + the chapters that were previously blocked behind leaked dark_overlay 2!
     var MAP_GROUPS = [
-        { key: 'Unchecked Narrow',     ids: [75, 76, 89, 97, 98, 41, 178, 313] },
-        { key: 'Theater/Castle',       ids: [168, 171, 172, 169, 394, 186] },
-        { key: 'Headspace World',      ids: [92, 106, 111, 124, 131] },
-        { key: 'Junkyard/Pyrefly/SM',  ids: [128, 152, 165] },
-        { key: 'Deep Well/Resort',     ids: [190, 191, 194, 203, 253] },
+        { key: 'Deep Well Fix (190)',  ids: [190] },
         { key: 'Humphrey',             ids: [216, 217, 218, 249] },
         { key: 'Black/Red Space',      ids: [264, 268, 269, 278, 465] },
         { key: 'Fear/Hospital/Recital',ids: [322, 323, 324, 312, 381] },
         { key: 'Memory/Faraway Int',   ids: [382, 383, 384, 57, 58] },
-        { key: 'Faraway Outdoor/Mart', ids: [55, 56, 63, 64, 42] }
+        { key: 'Faraway Outdoor/Mart', ids: [55, 56, 63, 64, 42] },
+        { key: 'Deep Well/Resort',     ids: [191, 194, 203, 253] }
     ];
 
     var _menuCycle = 0;
