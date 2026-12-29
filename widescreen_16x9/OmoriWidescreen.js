@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.13-exp (branch exp/map-edge-extension) — set Skill/Equip Help & List width=455 cleanly via showHelp/showInfo/createHelp (right border at 737!) + trace X cancel softlock
+// v1.5.14-exp (branch exp/map-edge-extension) — FIX Skill/Equip X-cancel softlock: stop locking Help/List .x every frame & patch show/hideInfoWindow move targets directly!
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -814,9 +814,44 @@
             wrapWithWidth(Scene_OmoMenuEquip.prototype, 'createHelpWindow', SAFE_WIDTH - 10);
             wrapWithWidth(Scene_OmoMenuEquip.prototype, 'showEquipItemListWindow', SAFE_WIDTH - 10);
         }
+        function wrapInfoMove(proto, name, isShow) {
+            if (!proto || typeof proto[name] !== 'function' || proto[name].__wsMovePatched) return;
+            var orig = proto[name];
+            var wrapped = function(obj, duration) {
+                var sname = (this && this.constructor && this.constructor.name) || '';
+                if ((sname !== 'Scene_OmoMenuSkill' && sname !== 'Scene_OmoMenuEquip') || !this.move || typeof this.move.startMove !== 'function') {
+                    return orig.apply(this, arguments);
+                }
+                var dur = (typeof duration === 'number' && duration > 0) ? duration : 15;
+                var origStartMove = this.move.startMove;
+                this.move.startMove = function(data) {
+                    if (data && data.to) {
+                        if (isShow) {
+                            if (typeof data.to.x === 'number') data.to.x = 175 + OFFSET_X; // 282 (10px gap right of actor card 117..272)
+                            if (typeof data.to.width === 'number' && data.to.width > 0) data.to.width = SAFE_WIDTH - 185; // 455 (282..737)
+                        } else {
+                            if (typeof data.to.x === 'number') data.to.x = 10 + OFFSET_X; // 117 (clean slide back behind actor card!)
+                        }
+                        if (data.speeds && data.from) {
+                            if (typeof data.to.x === 'number' && typeof data.from.x === 'number') data.speeds.x = Math.abs(data.from.x - data.to.x) / dur;
+                            if (typeof data.to.width === 'number' && typeof data.from.width === 'number') data.speeds.width = Math.abs(data.from.width - data.to.width) / dur;
+                        }
+                    }
+                    return origStartMove.call(this, data);
+                };
+                try {
+                    return orig.apply(this, arguments);
+                } finally {
+                    this.move.startMove = origStartMove;
+                }
+            };
+            wrapped.__wsMovePatched = true;
+            proto[name] = wrapped;
+        }
         if (typeof Scene_OmoMenuBase !== 'undefined') {
             wrapWithWidth(Scene_OmoMenuBase.prototype, 'showHelpWindow', SAFE_WIDTH - 10);
-            wrapWithWidth(Scene_OmoMenuBase.prototype, 'showInfoWindow', SAFE_WIDTH - 10);
+            wrapInfoMove(Scene_OmoMenuBase.prototype, 'showInfoWindow', true);
+            wrapInfoMove(Scene_OmoMenuBase.prototype, 'hideInfoWindow', false);
         }
     }
 
@@ -848,18 +883,19 @@
                 continue;
             }
             if (cn === 'Window_OmoMenuHelp') {
-                var sname = (scene.constructor && scene.constructor.name) || '';
-                if (sname === 'Scene_OmoMenuSkill' || sname === 'Scene_OmoMenuEquip') {
-                    // Actor card sits at 117..272; leave crisp 10px gap -> 282..737 (w=455 via patchOmoSkillEquipWidths!)
-                    c.x = 175 + OFFSET_X;
-                } else if (!c.__wsOmoShifted) {
+                // Shift ONCE only! Never lock .x every frame — hideInfoWindow uses Object_Movement to animate x -> 117!
+                if (!c.__wsOmoShifted) {
                     c.__wsOmoShifted = true;
                     c.x += OFFSET_X;
                 }
                 continue;
             }
             if (cn === 'Window_OmoMenuActorSkillList' || cn === 'Window_OmoMenuActorEquipItem') {
-                c.x = c.width > 0 ? (175 + OFFSET_X) : OFFSET_X;
+                // Shift ONCE only! Never lock .x every frame — hideInfoWindow animates x -> 117!
+                if (!c.__wsOmoShifted) {
+                    c.__wsOmoShifted = true;
+                    c.x += OFFSET_X;
+                }
                 continue;
             }
             if (cn === 'Window_OmoMenuItemTrashPromptWindow' || cn === 'Window_OmoMenuSkillEquipControl' ||
