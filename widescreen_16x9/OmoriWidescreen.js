@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.11-exp (branch exp/map-edge-extension) — center Scene_Battle _helpWindow & _logWindow (fixes double top box at x=142 vs 247!)
+// v1.5.12-exp (branch exp/map-edge-extension) — stop clamping Skill/Equip Help c.width every frame (caused exit freeze!), keep x=282 + dump Skill/Equip cancel/help methods
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -338,6 +338,15 @@
                     }
                 } catch (e) {}
                 // Photo Album full methods (#9 Faraway captions!)
+                if (typeof Scene_OmoMenuSkill !== 'undefined') {
+                    var skKeys = Object.getOwnPropertyNames(Scene_OmoMenuSkill.prototype);
+                    logLine('OmoMenuSkill.proto: ' + skKeys.join(', '));
+                    skKeys.forEach(function(k) {
+                        if (/help|cancel|ok|list|update|show|hide|move|pop|exit/i.test(k)) {
+                            lf('Skill.' + k, Scene_OmoMenuSkill.prototype[k]);
+                        }
+                    });
+                }
                 if (typeof Scene_OmoriPhotoAlbum !== 'undefined') {
                     var spaKeys = Object.getOwnPropertyNames(Scene_OmoriPhotoAlbum.prototype);
                     logLine('ScenePhotoAlbum.proto: ' + spaKeys.join(', '));
@@ -774,9 +783,9 @@
             if (cn === 'Window_OmoMenuHelp') {
                 var sname = (scene.constructor && scene.constructor.name) || '';
                 if (sname === 'Scene_OmoMenuSkill' || sname === 'Scene_OmoMenuEquip') {
-                    // Actor card sits at 117..272 (10+107 .. 165+107); leave a crisp 10px gap -> 282..737 (w=455, exact 117px margins!)
+                    // Actor card sits at 117..272 (10+107 .. 165+107); leave crisp 10px gap -> x=282.
+                    // Do NOT clamp c.width every frame (causes Skill/Equip animation exit freeze!).
                     c.x = 175 + OFFSET_X;
-                    if (c.width > (SAFE_WIDTH - 185)) c.width = SAFE_WIDTH - 185;
                 } else if (!c.__wsOmoShifted) {
                     c.__wsOmoShifted = true;
                     c.x += OFFSET_X;
@@ -784,13 +793,8 @@
                 continue;
             }
             if (cn === 'Window_OmoMenuActorSkillList' || cn === 'Window_OmoMenuActorEquipItem') {
-                // Keep Skill/Equip list aligned with Help at 282..737 (10px gap from ActorSkillEquip)
-                if (c.width > 0) {
-                    c.x = 175 + OFFSET_X;
-                    if (c.width > (SAFE_WIDTH - 185)) c.width = SAFE_WIDTH - 185;
-                } else {
-                    c.x = OFFSET_X;
-                }
+                // Keep Skill/Equip list aligned with Help at x=282 (10px gap from ActorSkillEquip). Do NOT clamp width every frame.
+                c.x = c.width > 0 ? (175 + OFFSET_X) : OFFSET_X;
                 continue;
             }
             if (cn === 'Window_OmoMenuItemTrashPromptWindow' || cn === 'Window_OmoMenuSkillEquipControl' ||
