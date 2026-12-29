@@ -774,9 +774,9 @@
             if (cn === 'Window_OmoMenuHelp') {
                 var sname = (scene.constructor && scene.constructor.name) || '';
                 if (sname === 'Scene_OmoMenuSkill' || sname === 'Scene_OmoMenuEquip') {
-                    // Actor card sits at 117..272 (10+107 .. 165+107); lock Help right next to it (272..737, exact center 427!)
-                    c.x = 165 + OFFSET_X;
-                    if (c.width > (SAFE_WIDTH - 175)) c.width = SAFE_WIDTH - 175;
+                    // Actor card sits at 117..272 (10+107 .. 165+107); leave a crisp 10px gap -> 282..737 (w=455, exact 117px margins!)
+                    c.x = 175 + OFFSET_X;
+                    if (c.width > (SAFE_WIDTH - 185)) c.width = SAFE_WIDTH - 185;
                 } else if (!c.__wsOmoShifted) {
                     c.__wsOmoShifted = true;
                     c.x += OFFSET_X;
@@ -784,10 +784,10 @@
                 continue;
             }
             if (cn === 'Window_OmoMenuActorSkillList' || cn === 'Window_OmoMenuActorEquipItem') {
-                // Keep Skill/Equip list flush right of ActorSkillEquip (117..272) at 272..737 when open
+                // Keep Skill/Equip list aligned with Help at 282..737 (10px gap from ActorSkillEquip)
                 if (c.width > 0) {
-                    c.x = 165 + OFFSET_X;
-                    if (c.width > (SAFE_WIDTH - 175)) c.width = SAFE_WIDTH - 175;
+                    c.x = 175 + OFFSET_X;
+                    if (c.width > (SAFE_WIDTH - 185)) c.width = SAFE_WIDTH - 185;
                 } else {
                     c.x = OFFSET_X;
                 }
