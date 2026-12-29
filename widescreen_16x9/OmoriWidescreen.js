@@ -548,6 +548,8 @@
         }
     }
 
+    var BATTLE_TRANSITION_RE = /^(battle_transition_curtain|bt_[a-z0-9_]+|humphrey_border)/i;
+
     var _Sprite_Picture_updatePosition = Sprite_Picture.prototype.updatePosition;
     Sprite_Picture.prototype.updatePosition = function() {
         _Sprite_Picture_updatePosition.call(this);
@@ -562,8 +564,9 @@
             this.__wsWpAppliedX = this.x;
             return;
         }
-        // CE87 vertical curtain drop (y animates -1300 -> -250): only fix X
-        if (/^battle_transition_curtain/i.test(base)) {
+        // Encounter transitions (battle_transition_curtain, bt_faraway, bt_general, bt_serious, etc.):
+        // Y animates vertically off-screen -> only fix X and scale.x!
+        if (BATTLE_TRANSITION_RE.test(base)) {
             this.x = -parentX;
             return;
         }
@@ -607,7 +610,7 @@
         var pname = pic.name && pic.name();
         var base = pname ? pname.split('/').pop() : '';
         var isWorldPic = isWorldParallaxPicture(pic, this);
-        var isCurtainDrop = /^battle_transition_curtain/i.test(base);
+        var isCurtainDrop = BATTLE_TRANSITION_RE.test(base);
         var isEscapePic = /^battle_run/i.test(base);
         // NOTE: battle_run is NOT stretched anymore (keeps crisp native aspect ratio; black side bars cover x=0..107 / 747..854!)
         var ov = !isWorldPic && !isEscapePic && bw < TARGET_WIDTH && isOverlayPicture(pic, this);
@@ -674,7 +677,7 @@
             }
         }
 
-        // 2) Opaque 4:3 cutscene CG pictures (e.g. White Egret Orchid #10)
+        // 2) Opaque 4:3 cutscene CG pictures (e.g. White Egret Orchid #10, hero_introl 640x835, eyes_open[5x4] 640x480 frame!)
         var cgOp = 0;
         var checkNode = function(node) {
             if (cgOp >= 255 || !node || !node.children) return;
@@ -684,10 +687,15 @@
                 if (typeof Sprite_Picture !== 'undefined' && ch instanceof Sprite_Picture) {
                     var pc = ch.picture && ch.picture();
                     if (pc && pc.name && pc.name() && ch.bitmap && ch.bitmap.isReady()) {
-                        var bw = ch.bitmap.width, bh = ch.bitmap.height;
-                        if (bw >= 630 && bw <= 650 && bh >= 470 && bh <= 490 && pc.opacity() > 0 && pc.blendMode() === 0 && !isOverlayPicture(pc, ch) && !isLetterboxPicture(pc, ch) && !isWorldParallaxPicture(pc, ch)) {
+                        var fx = (ch._frame && ch._frame.width > 0) ? ch._frame.x : 0;
+                        var fy = (ch._frame && ch._frame.height > 0) ? ch._frame.y : 0;
+                        var bw = (ch._frame && ch._frame.width > 0) ? ch._frame.width : ch.bitmap.width;
+                        var bh = (ch._frame && ch._frame.height > 0) ? ch._frame.height : ch.bitmap.height;
+                        if (bw >= 630 && bw <= 650 && bh >= 470 && pc.opacity() > 0 && pc.blendMode() === 0 && !isOverlayPicture(pc, ch) && !isLetterboxPicture(pc, ch) && !isWorldParallaxPicture(pc, ch) && !BATTLE_TRANSITION_RE.test(pc.name().split('/').pop())) {
                             try {
-                                if (ch.bitmap.getAlphaPixel(4, 4) >= 220 && ch.bitmap.getAlphaPixel(bw - 5, bh - 5) >= 220) {
+                                var cyTop = Math.max(0, Math.min(ch.bitmap.height - 1, Math.round(fy + Math.max(0, -ch.y) + 4)));
+                                var cyBot = Math.max(0, Math.min(ch.bitmap.height - 1, Math.round(fy + Math.max(0, -ch.y) + Math.min(bh, 470) - 5)));
+                                if (ch.bitmap.getAlphaPixel(fx + 4, cyTop) >= 220 && ch.bitmap.getAlphaPixel(fx + bw - 5, cyBot) >= 220) {
                                     if (pc.opacity() > cgOp) cgOp = Math.round(pc.opacity());
                                 }
                             } catch (e) {}
@@ -890,13 +898,52 @@
     }
 
     // Scale screen-space (position === 3) battle animations cleanly to 854x480 without changing duration:
-    // - Multi-tile fullscreen effects (CALM DOWN, SPIDER WEBS, BLAST MUSIC, ENGULF OMORI, ACS RELEASE ENERGY, etc.):
+    // - Portrait-on-black fullscreen animations (CALM DOWN, FOCUS, PERSIST, OVERCOME, BROKEN ..., ENGULF OMORI):
+    //   keep native crisp 1:1 proportions (scale.x = 1) and fill the side bars pure black (0..854)!
+    // - Multi-tile fullscreen effects (SPIDER WEBS, BLAST MUSIC, ACS RELEASE ENERGY, etc.):
     //   stretch container scale.x = 854/640 (1.334x) so tiles stay seamless edge-to-edge!
     // - Single/dual projectile & portrait-hit animations (REBOUND, CURVEBALL, SWING MACE, SPROUTMOLE RUN):
     //   scale cell X positions by 356/249 (1.430x) so hits land dead-center on portraits (x=71 & x=783)
     //   while keeping the ball/mace/character unstretched and crisp!
     var ANIM_SCREEN_SCALE_X = TARGET_WIDTH / SAFE_WIDTH;                    // 1.334375
     var ANIM_PORTRAIT_SCALE_X = (TARGET_WIDTH / 2 - 71) / (SAFE_WIDTH / 2 - 71); // 356 / 249 = 1.429719
+
+    function isPortraitBlackBgAnim(anim) {
+        if (!anim) return false;
+        var b1 = String(anim.animation1Name || '');
+        var b2 = String(anim.animation2Name || '');
+        var nm = String(anim.name || '');
+        if (/^(o_facesets|e_engulf_omori)/i.test(b1) || /^(o_facesets|e_engulf_omori)/i.test(b2)) return true;
+        if (/^(BROKEN\s+)?(CALM\s+DOWN|FOCUS|PERSIST|OVERCOME)\b/i.test(nm)) return true;
+        return false;
+    }
+
+    function ensureAnimBlackBackdrop(animSpr, show) {
+        if (!animSpr) return;
+        if (show && !animSpr.__wsBlackL) {
+            var bmp = new Bitmap(1, 1);
+            bmp.fillAll('#000000');
+            var l = new Sprite(bmp);
+            var r = new Sprite(bmp);
+            l.x = -TARGET_WIDTH / 2;
+            l.y = -TARGET_HEIGHT / 2;
+            l.scale.x = OFFSET_X + 2;
+            l.scale.y = TARGET_HEIGHT;
+            r.x = SAFE_WIDTH / 2 - 2;
+            r.y = -TARGET_HEIGHT / 2;
+            r.scale.x = OFFSET_X + 2;
+            r.scale.y = TARGET_HEIGHT;
+            animSpr.addChildAt(l, 0);
+            animSpr.addChildAt(r, 0);
+            animSpr.__wsBlackL = l;
+            animSpr.__wsBlackR = r;
+        }
+        if (animSpr.__wsBlackL) {
+            var vis = !!(show && animSpr.visible !== false);
+            animSpr.__wsBlackL.visible = vis;
+            animSpr.__wsBlackR.visible = vis;
+        }
+    }
 
     function getAnimationMaxCells(anim) {
         if (!anim || !anim.frames) return 0;
@@ -924,12 +971,19 @@
                     var px = (this.parent && typeof this.parent.x === 'number') ? this.parent.x : 0;
                     this.x = (TARGET_WIDTH / 2) - px;
                 }
-                if (this.scale) {
-                    var mc = getAnimationMaxCells(this._animation);
-                    this.scale.x = (mc >= 3) ? ANIM_SCREEN_SCALE_X : 1;
+                if (isPortraitBlackBgAnim(this._animation)) {
+                    if (this.scale) this.scale.x = 1;
+                    ensureAnimBlackBackdrop(this, true);
+                } else {
+                    ensureAnimBlackBackdrop(this, false);
+                    if (this.scale) {
+                        var mc = getAnimationMaxCells(this._animation);
+                        this.scale.x = (mc >= 3) ? ANIM_SCREEN_SCALE_X : 1;
+                    }
                 }
-            } else if (this.scale && this.scale.x !== 1) {
-                this.scale.x = 1;
+            } else {
+                ensureAnimBlackBackdrop(this, false);
+                if (this.scale && this.scale.x !== 1) this.scale.x = 1;
             }
         };
 
@@ -937,6 +991,7 @@
         Sprite_Animation.prototype.updateCellSprite = function(sprite, cell) {
             _Sprite_Animation_updateCellSprite.call(this, sprite, cell);
             if (cell && cell[0] >= 0 && this._animation && this._animation.position === 3) {
+                if (isPortraitBlackBgAnim(this._animation)) return; // keep exact 1:1 native art inside black pillarbox!
                 var mc = getAnimationMaxCells(this._animation);
                 if (mc < 3) {
                     sprite.x *= ANIM_PORTRAIT_SCALE_X;
@@ -953,14 +1008,60 @@
         Sprite_Battle_Animation.prototype.updatePosition = function() {
             _SBA_updatePosition.call(this);
             if (this._animation && this._animation.position === 3) {
-                if (this.scale) {
-                    var mc = getAnimationMaxCells(this._animation);
-                    this.scale.x = (mc >= 3) ? ANIM_SCREEN_SCALE_X : 1;
+                if (isPortraitBlackBgAnim(this._animation)) {
+                    if (this.scale) this.scale.x = 1;
+                    ensureAnimBlackBackdrop(this, true);
+                } else {
+                    ensureAnimBlackBackdrop(this, false);
+                    if (this.scale) {
+                        var mc = getAnimationMaxCells(this._animation);
+                        this.scale.x = (mc >= 3) ? ANIM_SCREEN_SCALE_X : 1;
+                    }
                 }
-            } else if (this.scale && this.scale.x !== 1) {
-                this.scale.x = 1;
+            } else {
+                ensureAnimBlackBackdrop(this, false);
+                if (this.scale && this.scale.x !== 1) this.scale.x = 1;
             }
         };
+    }
+
+    function fixBlackLetterMenuScene(scene) {
+        if (scene && scene._windowContainer) scene._windowContainer.x = OFFSET_X;
+    }
+
+    function fixBlackLetterMapScene(scene) {
+        if (scene && scene._mapSprite) {
+            var mw = scene._mapSprite.width || SAFE_WIDTH;
+            if (mw > 0 && mw <= SAFE_WIDTH + 10) scene._mapSprite.x = OFFSET_X;
+        }
+    }
+
+    function fixOmoriQuestScene(scene) {
+        if (!scene) return;
+        if (scene._questHeaderWindow) scene._questHeaderWindow.x = OFFSET_X;
+        if (scene._questTypesWindows) scene._questTypesWindows.x = OFFSET_X;
+        if (scene._questListWindow) scene._questListWindow.x = OFFSET_X + (scene._questTypesWindows ? (scene._questTypesWindows.width + 2) : 0);
+        fixDialogueWindows(scene);
+    }
+
+    function fixOmoriBestiaryScene(scene) {
+        if (!scene) return;
+        if (scene._enemyWindow) scene._enemyWindow.x = OFFSET_X;
+        var safeRight = TARGET_WIDTH - OFFSET_X;
+        if (scene._enemyNameWindow) scene._enemyNameWindow.x = safeRight - scene._enemyNameWindow.width;
+        if (scene._enemyListWindow) scene._enemyListWindow.x = safeRight - scene._enemyListWindow.width;
+        if (scene._enemyTextWindow) scene._enemyTextWindow.x = safeRight - scene._enemyTextWindow.width;
+    }
+
+    function fixMinigameScene(scene) {
+        if (!scene || scene.__wsMinigameShifted) return;
+        scene.__wsMinigameShifted = true;
+        if (scene.mainImage) scene.mainImage.x += OFFSET_X;
+        if (scene.parallaxStars) scene.parallaxStars.x += OFFSET_X;
+        if (scene._UIWindow) scene._UIWindow.x += OFFSET_X;
+        if (scene._backgroundSprite && scene._backgroundSprite.width < TARGET_WIDTH) {
+            scene._backgroundSprite.x = OFFSET_X;
+        }
     }
 
     function fixOmoriShopScene(scene) {
@@ -1446,6 +1547,11 @@
         else if (cname === 'Scene_Menu') fixMenuScene(this);
         else if (/^Scene_OmoMenu(Item|Skill|Equip|Options)$/.test(cname)) fixOmoSubMenuScene(this);
         else if (cname === 'Scene_OmoriItemShop') fixOmoriShopScene(this);
+        else if (cname === 'Scene_OmoBlackLetterMenu') fixBlackLetterMenuScene(this);
+        else if (cname === 'Scene_OmoriBlackLetterMap') fixBlackLetterMapScene(this);
+        else if (cname === 'Scene_OmoriQuest') fixOmoriQuestScene(this);
+        else if (cname === 'Scene_OmoriBestiary') fixOmoriBestiaryScene(this);
+        else if (cname === 'Scene_Snake' || cname === 'Scene_SpaceInvader' || cname === 'Scene_PetRocks' || cname === 'Scene_BlackJack') fixMinigameScene(this);
         else if (cname === 'Scene_Battle') fixBattleScene(this);
         else if (cname === 'Scene_OmoriPhotoAlbum') fixPhotoAlbumScene(this);
         else if (/Gameover|GameOver|Death/i.test(cname)) fixGameoverScene(this);
@@ -1460,6 +1566,10 @@
         else if (cname === 'Scene_Menu') fixMenuScene(this);
         else if (/^Scene_OmoMenu(Item|Skill|Equip|Options)$/.test(cname)) fixOmoSubMenuScene(this);
         else if (cname === 'Scene_OmoriItemShop') fixOmoriShopScene(this);
+        else if (cname === 'Scene_OmoBlackLetterMenu') fixBlackLetterMenuScene(this);
+        else if (cname === 'Scene_OmoriBlackLetterMap') fixBlackLetterMapScene(this);
+        else if (cname === 'Scene_OmoriQuest') fixOmoriQuestScene(this);
+        else if (cname === 'Scene_OmoriBestiary') fixOmoriBestiaryScene(this);
         else if (cname === 'Scene_Battle') fixBattleScene(this);
         else if (cname === 'Scene_OmoriPhotoAlbum') fixPhotoAlbumScene(this);
         else if (/Gameover|GameOver|Death/i.test(cname)) fixGameoverScene(this);
