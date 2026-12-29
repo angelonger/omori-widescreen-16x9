@@ -18,11 +18,18 @@ Instead of stretching 4:3, it expands the rendered viewport horizontally from `6
 - **Battle UI**:
   - Reparents and scales `640×480` battlebacks onto `_baseSprite` (including extra `Sprite_ImprovedBattleback` layers inside `_battleField` such as `battleback_bs_fear_heights.png`) so they fill `0..854 × 0..480` cleanly with no vertical seam or right black bar.
   - Stretches full-screen `640×480` fear/something enemy overlays (`!battle_something*`, `!battle_fear*`) and screen overlay pictures (`dark_overlay`, `black_screen`, etc.) edge-to-edge.
+  - Keeps `battle_run` escape animation at crisp native `640×480` resolution with dynamic lockstep black side bars synced to its zoom.
+  - Centers both `_helpWindow` and `_logWindow` at the top of the battle screen to eliminate overlapping/doubled description boxes.
   - Centers `_battleField` (enemies/effects) and `Sprite_StressBar` (Energy bar), keeps `WindowLayer` centered on victory/rewards (prevents reset to `x = 0`), and aligns enemy damage popups directly over enemies when attached to `Scene_Battle`.
   - Anchors the 4 party status boxes cleanly in the four corners and scales `Sprite_BattleLowHpOverlay` to full width.
-- **Main Menu (Esc)**: expands `WindowLayer` for wide command bars (so all buttons including **Options** remain visible), aligns `Window_Gold` flush right, and centers party status cards.
+- **Main Menu (Esc) & Sub-menus**: expands `WindowLayer` for wide command bars (so all buttons including **Options** remain visible), aligns `Window_Gold` flush right, centers party status cards, and cleanly sizes/positions **Skills** and **Equip** help/list windows (patching move animation targets directly so cancelling exits smoothly).
+- **Game Over / Retry Screen**: scales the backdrop edge-to-edge, centers the retry question, and shifts the **YES / NO** retry buttons and custom cursor to match `854×480`.
 - **Photo Album**: extends the `640×480` trees background seamlessly to `854×480` via `TilingSprite` (`origin.x = -107`) and keeps direct-attached dialogue windows centered every frame.
-- **Indoor & small maps**: centers maps narrower than `854px` and allows `-107px` camera centering margin on indoor/multi-room maps (houses, interiors, memories, churches, photo frames) so rooms/doors stay centered instead of hugging the left edge.
+- **Narrow maps & lighting overlays**:
+  - Zero-shift runtime `TiledTilemap` edge extension (without modifying map files, events, collisions, or saves) with per-map smart/clamp/pillarbox handling for narrow outdoor and indoor rooms (Church, Basil's Meadow, Deep Well, Secret Lake, Theater, Sweetheart's Castle, etc.).
+  - Masks out-of-bounds parallax space below the tilemap/lighting layer so room edges stay clean without clipping overlays.
+  - Scales `640×480` frames inside `lighting_overlay.png` spritesheets edge-to-edge and fixes ambience padding flicker (`320` → `427`) in Supermarket and Basil's House.
+  - Centers narrow indoor rooms and handles `GALV_CamControl` (`camNorm=false`) scroll limits and `TDS` parallax picture offsets cleanly.
 - **Save/Load screen**: centers `Window_OmoriFileCommand` and `Window_OmoriFileInformation`.
 
 ## Requirements
@@ -31,7 +38,7 @@ Instead of stretching 4:3, it expands the rendered viewport horizontally from `6
 
 ## Installation
 1. Install **OneLoader** into your OMORI game directory (`steamapps/common/OMORI/`).
-2. Download `widescreen_16x9.zip` from the [Releases](../../releases) page (or copy the `widescreen_16x9/` folder from this repo) into:
+2. Download `widescreen_16x9-1.2.0.zip` from the [Releases](../../releases) page (or copy the `widescreen_16x9/` folder from this repo) into:
    ```
    OMORI/www/mods/widescreen_16x9/
    ```
