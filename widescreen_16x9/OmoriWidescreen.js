@@ -1308,7 +1308,8 @@
 
     var _Spriteset_Map_createTilemap = Spriteset_Map.prototype.createTilemap;
     Spriteset_Map.prototype.createTilemap = function() {
-        var origTd = null;
+        var origDesc = null;
+        var shadowed = false;
         var extInfo = null;
         try {
             if (typeof $gameMap !== 'undefined' && $gameMap && $gameMap.isTiledMap && $gameMap.isTiledMap() &&
@@ -1318,9 +1319,17 @@
                 if (mapPxW > 0 && mapPxW < TARGET_WIDTH) {
                     var mode = NARROW_EXTEND_MODES[mid] || 'smart';
                     if (mode !== 'pillarbox') {
-                        origTd = $gameMap.tiledData;
+                        var origTd = $gameMap.tiledData;
                         extInfo = buildExtendedTiledData(origTd, mode);
-                        if (extInfo) $gameMap.tiledData = extInfo.data;
+                        if (extInfo) {
+                            origDesc = Object.getOwnPropertyDescriptor($gameMap, 'tiledData') || null;
+                            Object.defineProperty($gameMap, 'tiledData', {
+                                configurable: true,
+                                enumerable: true,
+                                get: function() { return extInfo.data; }
+                            });
+                            shadowed = true;
+                        }
                     }
                 }
             }
@@ -1328,7 +1337,12 @@
         try {
             _Spriteset_Map_createTilemap.call(this);
         } finally {
-            if (origTd && typeof $gameMap !== 'undefined' && $gameMap) $gameMap.tiledData = origTd;
+            if (shadowed && typeof $gameMap !== 'undefined' && $gameMap) {
+                try {
+                    if (origDesc) Object.defineProperty($gameMap, 'tiledData', origDesc);
+                    else delete $gameMap.tiledData;
+                } catch (e) { logLine('EXT_RESTORE ERR: ' + e); }
+            }
         }
         if (this._tilemap) {
             this._tilemap.width  = TARGET_WIDTH + (this._tilemap._margin || 20) * 2;
