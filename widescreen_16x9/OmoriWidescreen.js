@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.5-exp (branch exp/map-edge-extension) — add 'clamp_ground' mode for 190 DEEP WELL ENTRANCE + clear leaked pictures in debug teleportTo()
+// v1.5.6-exp (branch exp/map-edge-extension) — smart center walkable spawn + fade/tint/overlay reset on debug teleport (fixes F8 void/black screens!)
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -1673,17 +1673,85 @@
         if (!_originSave) _originSave = { mapId: $gameMap.mapId(), x: $gamePlayer.x, y: $gamePlayer.y };
     }
 
+    var _wsDebugSpawnPending = false;
+    function findGoodSpawnTile() {
+        try {
+            if (typeof $gameMap === 'undefined' || !$gameMap) return null;
+            var w = $gameMap.width(), h = $gameMap.height();
+            if (!w || !h) return null;
+            var td = $gameMap.tiledData;
+            var baseLayer = null;
+            if (td && td.layers) {
+                for (var li = 0; li < td.layers.length; li++) {
+                    var ly = td.layers[li];
+                    if (ly && ly.type === 'tilelayer' && ly.visible !== false && Array.isArray(ly.data)) {
+                        baseLayer = ly; break;
+                    }
+                }
+            }
+            var cx = Math.floor(w / 2), cy = Math.floor(h / 2);
+            var fallback = null;
+            var maxR = Math.max(w, h);
+            for (var r = 0; r <= maxR; r++) {
+                for (var dy = -r; dy <= r; dy++) {
+                    var y = cy + dy;
+                    if (y < 1 || y >= h - 1) continue;
+                    for (var dx = -r; dx <= r; dx++) {
+                        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue;
+                        var x = cx + dx;
+                        if (x < 1 || x >= w - 1) continue;
+                        var hasTile = true;
+                        if (baseLayer && baseLayer.data) {
+                            hasTile = baseLayer.data[y * w + x] > 0;
+                        }
+                        if (!hasTile) continue;
+                        if (!fallback) fallback = { x: x, y: y };
+                        if ($gameMap.isPassable(x, y, 2) || $gameMap.isPassable(x, y, 4) || $gameMap.isPassable(x, y, 6) || $gameMap.isPassable(x, y, 8)) {
+                            return { x: x, y: y };
+                        }
+                    }
+                }
+            }
+            return fallback;
+        } catch (e) { return null; }
+    }
+
+    var _Scene_Map_onMapLoaded = Scene_Map.prototype.onMapLoaded;
+    Scene_Map.prototype.onMapLoaded = function() {
+        _Scene_Map_onMapLoaded.call(this);
+        if (_wsDebugSpawnPending) {
+            _wsDebugSpawnPending = false;
+            try {
+                if ($gameMap && $gameMap._interpreter) $gameMap._interpreter.clear();
+                if ($gameMap) { $gameMap.camTarget = $gamePlayer; $gameMap.camNorm = true; }
+                var spot = findGoodSpawnTile();
+                if (spot && $gamePlayer) {
+                    $gamePlayer.locate(spot.x, spot.y);
+                    $gamePlayer.center(spot.x, spot.y);
+                    logLine('DBG_SPAWN map=' + $gameMap.mapId() + ' -> ' + spot.x + ',' + spot.y);
+                }
+                if (typeof $gameScreen !== 'undefined' && $gameScreen) {
+                    $gameScreen.clearPictures();
+                    $gameScreen.startFadeIn(1);
+                    $gameScreen.startTint([0, 0, 0, 0], 1);
+                }
+            } catch (e) { logLine('DBG_SPAWN ERR: ' + e); }
+        }
+    };
+
     function teleportTo(mapId, x, y) {
         if (!mapId || !$gamePlayer) return;
         saveOrigin();
         try {
             if ($gameMap && $gameMap._interpreter) $gameMap._interpreter.clear();
             if ($gameMap) { $gameMap.camTarget = $gamePlayer; $gameMap.camNorm = true; }
-            // Clear leaked screen pictures from previous debug map (e.g. Last Resort's dark_overlay 2 at op=255!)
-            if (typeof $gameScreen !== 'undefined' && $gameScreen && typeof $gameScreen.clearPictures === 'function') {
+            if (typeof $gameScreen !== 'undefined' && $gameScreen) {
                 $gameScreen.clearPictures();
+                $gameScreen.startFadeIn(1);
+                $gameScreen.startTint([0, 0, 0, 0], 1);
             }
         } catch (e) {}
+        _wsDebugSpawnPending = (x === undefined || y === undefined);
         $gamePlayer.reserveTransfer(mapId, x !== undefined ? x : 10, y !== undefined ? y : 10, 2, 0);
         if (!(SceneManager._scene instanceof Scene_Map)) SceneManager.goto(Scene_Map);
         showToast('TP -> ' + mapLabel(mapId));
@@ -1706,15 +1774,15 @@
         showToast(key + ' (' + (idx + 1) + '/' + ids.length + '): ' + mapLabel(ids[idx]));
     }
 
-    // Focus F8 on 190 DEEP WELL ENTRANCE + the chapters that were previously blocked behind leaked dark_overlay 2!
+    // Approved maps removed (incl. 190 DEEP WELL ENTRANCE!). Now cycling remaining late-game/untested maps
+    // with smart center walkable spawn + automatic fade/tint/overlay reset!
     var MAP_GROUPS = [
-        { key: 'Deep Well Fix (190)',  ids: [190] },
         { key: 'Humphrey',             ids: [216, 217, 218, 249] },
         { key: 'Black/Red Space',      ids: [264, 268, 269, 278, 465] },
         { key: 'Fear/Hospital/Recital',ids: [322, 323, 324, 312, 381] },
         { key: 'Memory/Faraway Int',   ids: [382, 383, 384, 57, 58] },
         { key: 'Faraway Outdoor/Mart', ids: [55, 56, 63, 64, 42] },
-        { key: 'Deep Well/Resort',     ids: [191, 194, 203, 253] }
+        { key: 'Deep Well/Resort',     ids: [194, 203, 253] }
     ];
 
     var _menuCycle = 0;
