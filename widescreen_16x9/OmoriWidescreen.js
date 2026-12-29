@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.5.2-exp (branch exp/map-edge-extension) — fix lighting_overlay 640px painted region (scaleX=854/640) + hide Space_parallax past wide centered room borders
+// v1.5.3-exp (branch exp/map-edge-extension) — place map-edge mask BELOW _tilemap/_pictureContainer so lighting_overlay shines seamlessly over x=0..91 on THEATER (168)!
 //
 // HOTKEYS (F4 left untouched for fullscreen toggle!):
 //   F1  -> Toggle clickable Debug Toolbox panel (ALL 17 bug spots!)
@@ -988,20 +988,17 @@
         }
     };
 
-    // Unified pillarbox bars for Scene_Map:
-    //  1) ANY non-looping map physically narrower than 854px (e.g. Church 640px, Crossroads 672px, Stump 672px,
-    //     Long Staircase 672px, Old Shoe Entrance 768px, Ballroom 800px, Basil's Meadow 800px, Garden Edge 544px)
-    //     gets pure solid BLACK bars hiding parallax/background outside map bounds (UI/dialog/portraits stay on top!).
-    //  2) ANY opaque 4:3 (640x480) cutscene picture (e.g. White Egret Orchid #10) gets matching black side bars
-    //     synced to the picture's opacity.
+    // Unified map-edge mask & cutscene pillarbox for Scene_Map:
+    //  1) Map-edge mask (__wsMapMaskLeft/Right): sits inside spriteset._baseSprite RIGHT ABOVE _parallax
+    //     and BELOW _tilemap & _pictureContainer — so it hides Space_parallax outside map edges (LEFT HALL 173!)
+    //     WITHOUT cutting off lighting_overlay on THEATER (168) or any other lit room!
+    //  2) Opaque 4:3 cutscene CG pillarbox (__wsPillarLeft/Right): sits above spriteset (below _windowLayer)
+    //     synced to the CG's opacity (e.g. White Egret Orchid #10).
     function updateCutscenePillarbox(scene) {
         if (!scene || !scene._spriteset || !(scene instanceof Scene_Map)) return;
-        var leftW = 0, rightW = 0, barOp = 255;
+        var mapLeftW = 0, mapRightW = 0;
 
-        // 1) Out-of-bounds map edges (exact tilemap screen edges):
-        //    - For narrow maps WITHOUT runtime TiledTilemap extension (__wsPadPx == 0): black pillarbox bars
-        //    - For wide centered indoor maps (e.g. Sweetheart Castle Halls 172/173/177) where displayX < 0
-        //      exposes Space_parallax outside the left/right black wall: cover ONLY the out-of-bounds strip in black!
+        // 1) Out-of-bounds map edges (exact tilemap screen edges)
         if (typeof $gameMap !== 'undefined' && $gameMap && !($gameMap.isLoopHorizontal && $gameMap.isLoopHorizontal())) {
             var mapPxW = $gameMap.width() * $gameMap.tileWidth();
             var tm = scene._spriteset._tilemap;
@@ -1010,10 +1007,36 @@
                 if (isNarrow || isCenterRoomMap($gameMap)) {
                     var mapLeftX = Math.round((tm.x || 0) - (tm.origin ? tm.origin.x : 0));
                     var mapRightX = mapLeftX + mapPxW;
-                    leftW = Math.max(0, Math.min(TARGET_WIDTH, mapLeftX));
-                    rightW = Math.max(0, Math.min(TARGET_WIDTH, TARGET_WIDTH - mapRightX));
-                    barOp = 255;
+                    mapLeftW = Math.max(0, Math.min(TARGET_WIDTH, mapLeftX));
+                    mapRightW = Math.max(0, Math.min(TARGET_WIDTH, TARGET_WIDTH - mapRightX));
                 }
+            }
+        }
+
+        var base = scene._spriteset._baseSprite;
+        var needMapMask = (mapLeftW > 0 || mapRightW > 0) && !!base;
+        if (needMapMask && !scene._spriteset.__wsMapMaskLeft) {
+            var mbmp = new Bitmap(1, 1);
+            mbmp.fillAll('#000000');
+            var ml = new Sprite(mbmp); ml.x = 0; ml.y = 0;
+            var mr = new Sprite(mbmp); mr.y = 0;
+            var pxIdx = scene._spriteset._parallax ? base.children.indexOf(scene._spriteset._parallax) : -1;
+            var insertMaskAt = pxIdx >= 0 ? pxIdx + 1 : 0;
+            base.addChildAt(ml, insertMaskAt);
+            base.addChildAt(mr, insertMaskAt);
+            scene._spriteset.__wsMapMaskLeft = ml;
+            scene._spriteset.__wsMapMaskRight = mr;
+        }
+        if (scene._spriteset.__wsMapMaskLeft) {
+            scene._spriteset.__wsMapMaskLeft.visible = needMapMask && mapLeftW > 0;
+            scene._spriteset.__wsMapMaskRight.visible = needMapMask && mapRightW > 0;
+            if (needMapMask) {
+                scene._spriteset.__wsMapMaskLeft.x = 0;
+                scene._spriteset.__wsMapMaskLeft.scale.x = mapLeftW;
+                scene._spriteset.__wsMapMaskLeft.scale.y = TARGET_HEIGHT;
+                scene._spriteset.__wsMapMaskRight.x = TARGET_WIDTH - mapRightW;
+                scene._spriteset.__wsMapMaskRight.scale.x = mapRightW;
+                scene._spriteset.__wsMapMaskRight.scale.y = TARGET_HEIGHT;
             }
         }
 
@@ -1041,28 +1064,14 @@
         };
         checkNode(scene._spriteset);
 
-        var finalLeftW = leftW, finalRightW = rightW, finalOp = barOp;
-        if (cgOp > 0 && (OFFSET_X + 1 > finalLeftW || OFFSET_X + 1 > finalRightW)) {
-            if (finalLeftW === 0 && finalRightW === 0) {
-                finalLeftW = OFFSET_X + 1;
-                finalRightW = OFFSET_X + 1;
-                finalOp = cgOp;
-            } else {
-                finalLeftW = Math.max(finalLeftW, OFFSET_X + 1);
-                finalRightW = Math.max(finalRightW, OFFSET_X + 1);
-                finalOp = Math.max(finalOp, cgOp);
-            }
-        }
-
-        var needBars = (finalLeftW > 0 || finalRightW > 0) && finalOp > 0;
-        if (!scene.__wsPillarLeft && needBars) {
+        var needCgBars = cgOp > 0;
+        if (needCgBars && !scene.__wsPillarLeft) {
             var lbmp = new Bitmap(1, 1);
             lbmp.fillAll('#000000');
             var left = new Sprite(lbmp); left.x = 0; left.y = 0;
             var right = new Sprite(lbmp); right.y = 0;
             var insertAt = scene._windowLayer ? scene.children.indexOf(scene._windowLayer) : scene.children.length;
             if (insertAt < 0) insertAt = scene.children.length;
-            // Also stay below _faceBoxWindowContainer if it sits before _windowLayer
             var sprIdx = scene.children.indexOf(scene._spriteset);
             if (sprIdx >= 0 && sprIdx + 1 < insertAt) insertAt = sprIdx + 1;
             scene.addChildAt(left, insertAt);
@@ -1071,17 +1080,18 @@
             scene.__wsPillarRight = right;
         }
         if (scene.__wsPillarLeft) {
-            scene.__wsPillarLeft.visible = needBars && finalLeftW > 0;
-            scene.__wsPillarRight.visible = needBars && finalRightW > 0;
-            if (needBars) {
+            scene.__wsPillarLeft.visible = needCgBars;
+            scene.__wsPillarRight.visible = needCgBars;
+            if (needCgBars) {
+                var cgW = OFFSET_X + 1;
                 scene.__wsPillarLeft.x = 0;
-                scene.__wsPillarLeft.scale.x = finalLeftW;
+                scene.__wsPillarLeft.scale.x = cgW;
                 scene.__wsPillarLeft.scale.y = TARGET_HEIGHT;
-                scene.__wsPillarLeft.opacity = finalOp;
-                scene.__wsPillarRight.x = TARGET_WIDTH - finalRightW;
-                scene.__wsPillarRight.scale.x = finalRightW;
+                scene.__wsPillarLeft.opacity = cgOp;
+                scene.__wsPillarRight.x = TARGET_WIDTH - cgW;
+                scene.__wsPillarRight.scale.x = cgW;
                 scene.__wsPillarRight.scale.y = TARGET_HEIGHT;
-                scene.__wsPillarRight.opacity = finalOp;
+                scene.__wsPillarRight.opacity = cgOp;
             }
         }
     }
