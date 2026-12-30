@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.2.6 — True 16:9 widescreen (854x480) for OMORI (Steam)
+// v1.2.7 — True 16:9 widescreen (854x480) for OMORI (Steam)
 //=============================================================================
 
 (function() {
