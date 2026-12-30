@@ -6,14 +6,7 @@
     "version": "1.2.6",
     "authors": ["angelonger"],
     "manifestVersion": 1,
-    "_flags": ["package_json_editing"],
-    "packagejson_delta": [
-        {
-            "op": "replace",
-            "path": "/window/width",
-            "value": 854
-        }
-    ],
+    "_flags": [],
     "files": {},
     "asyncExec": [
         {
