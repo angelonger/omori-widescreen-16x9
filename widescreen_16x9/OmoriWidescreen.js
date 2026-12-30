@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.2.2 — True 16:9 widescreen (854x480) for OMORI (Steam)
+// v1.2.3 — True 16:9 widescreen (854x480) for OMORI (Steam)
 //=============================================================================
 
 (function() {
@@ -623,6 +623,11 @@
         } else if (ov) {
             this.scale.x = Math.max(this.scale.x, TARGET_WIDTH / bw);
             this.scale.y = Math.max(this.scale.y, TARGET_HEIGHT / bh);
+        } else if (!isWorldPic && !isEscapePic && /^fear_hair/i.test(base) && bw >= TARGET_WIDTH) {
+            // M90 / M324 zoom fear_hair (1024x1024) down to 65% (666px) -> clamp minimum cover to 854x480 keeping native 1:1 ratio!
+            var fhMin = Math.max(TARGET_WIDTH / bw, TARGET_HEIGHT / bh);
+            this.scale.x = Math.max(this.scale.x, fhMin);
+            this.scale.y = Math.max(this.scale.y, fhMin);
         } else if (lb) {
             this.scale.x = Math.max(this.scale.x, TARGET_WIDTH / bw);
         }
@@ -1196,14 +1201,15 @@
     // ZERO change to $gameMap.width(), events, NPCs, triggers, collisions, or saves!
     // Modes: 'smart' (clamp base ground layer + repeat2 upper layers), 'repeat2', 'clamp', 'mirror', 'pillarbox'
     var NARROW_EXTEND_MODES = {
-        40:  'smart',     // CHURCH (DAY)           20x32 (640px)
-        43:  'smart',     // CHURCH (SUNSET)        20x32 (640px)
-        85:  'smart',     // CHURCH (NIGHT)         20x32 (640px)
-        41:  'clamp',     // CHURCH INTERIOR (DAY)  21x37 (672px)
-        75:  'smart',     // CROSSROADS (DAY)       21x53 (672px)
-        76:  'smart',     // CROSSROADS (SUNSET)    21x53 (672px)
-        89:  'smart',     // STUMP ENTRANCE         21x30 (672px)
-        97:  'smart',     // OLD SHOE ENTRANCE      24x33 (768px)
+        40:  'church',       // CHURCH (DAY)           20x32 (640px) — clean trees, wires, bushes; no duplicated signs/cones/poles!
+        43:  'church',       // CHURCH (SUNSET)        20x32 (640px)
+        85:  'church',       // CHURCH (NIGHT)         20x32 (640px)
+        41:  'clamp',        // CHURCH INTERIOR (DAY)  21x37 (672px)
+        75:  'smart',        // CROSSROADS (DAY)       21x53 (672px)
+        76:  'smart',        // CROSSROADS (SUNSET)    21x53 (672px)
+        89:  'smart',        // STUMP ENTRANCE         21x30 (672px)
+        90:  'north_coast',  // NORTH COAST            20x57 (640px) — clean ocean + beach + aligned forest (no sliced trees/rocks!)
+        97:  'smart',        // OLD SHOE ENTRANCE      24x33 (768px)
         178: 'clamp',        // BALLROOM               25x43 (800px)
         179: 'clamp',        // KITCHEN                26x29 (832px) — clean black side walls
         190: 'clamp_ground', // DEEP WELL ENTRANCE     25x27 (800px) — clamp water+waterfall, skip sparse edge trees!
@@ -1227,7 +1233,7 @@
         var needW = Math.ceil(TARGET_WIDTH / tw) + 2; // 27 + 2 = 29
         if (origW * tw >= TARGET_WIDTH) return null;
         var pad = Math.ceil((needW - origW) / 2);
-        if (mode === 'smart' || mode === 'repeat2' || mode === 'mirror') {
+        if (mode === 'smart' || mode === 'repeat2' || mode === 'mirror' || mode === 'church' || mode === 'north_coast') {
             if (pad % 2 !== 0) pad++; // keep 2-tile trees/patterns phase-aligned!
         }
         var extW = origW + pad * 2;
@@ -1239,9 +1245,10 @@
                 layers.push(ly); // leave objectgroup/imagelayer untouched
                 continue;
             }
+            var lname = String(ly.name || '').trim().toUpperCase();
             var isCollision = (ly.visible === false) || !!(ly.properties && ly.properties.collision);
             var isBaseGround = (li === 0);
-            var isWaterGround = isBaseGround || (mode === 'clamp_ground' && /^GROUND\s*-\s*II$/i.test(ly.name || ''));
+            var isWaterGround = isBaseGround || (mode === 'clamp_ground' && /^GROUND\s*-\s*II$/i.test(lname));
             var layerMode = isCollision ? 'empty'
                 : (mode === 'clamp_ground' ? (isWaterGround ? 'clamp' : 'empty')
                 : (mode === 'smart' ? (isBaseGround ? 'clamp' : 'repeat2') : mode));
@@ -1252,6 +1259,83 @@
                 // Middle: exact untouched original map
                 for (var x = 0; x < origW; x++) {
                     newData[dstRow + pad + x] = ly.data[srcRow + x];
+                }
+                if (mode === 'church' && !isCollision) {
+                    // Hand-tuned clean extension for CHURCH (40/43/85) matched by layer name (85 has 16 layers):
+                    var churchBushTop = [734, 697, 696, 701];
+                    for (var cx = 0; cx < pad; cx++) {
+                        var lg = 0, rg = 0;
+                        if (lname === 'GROUND - I') {
+                            lg = ly.data[srcRow];
+                            rg = ly.data[srcRow + origW - 1];
+                        } else if (lname === 'GROUND - II') {
+                            if ((y >= 5 && y <= 11) || (y >= 14 && y <= 21)) {
+                                // Use clean symmetric left tree pair [c0, c1] on both left & right!
+                                lg = ly.data[srcRow + (cx % 2)];
+                                rg = ly.data[srcRow + (cx % 2)];
+                            } else if (y === 12) { lg = 393; rg = 393; }
+                            else if (y === 24) { lg = 53; rg = 53; }
+                            else if (y === 27) { lg = 50; rg = 50; }
+                        } else if (lname === 'GROUND - V') {
+                            if (y === 28) {
+                                // Left col 0 starts at 734; continue rounded leaves leftward seamlessly without vertical cut!
+                                var bL = [696, 697, 699, 701];
+                                lg = bL[cx % 4];
+                                // Right col 18..19 are 0 on y=28 -> leave y=28 empty (no stair cliff!), slope smoothly on y=29!
+                                rg = 0;
+                            } else if (y === 29) {
+                                lg = 727;
+                                // Right col 18..19 are 699, 702 on y=29 -> continue organic bush top smoothly!
+                                var bR = [701, 699, 697, 696];
+                                rg = bR[cx % 4];
+                            } else if (y >= 30 && y <= 31) {
+                                lg = 727; rg = 727;
+                            }
+                        } else if (lname === 'ABOVE ALL - II') {
+                            // Continuous horizontal power lines across road; omit signs/cones (y=22..23) & poles (y=27..31)!
+                            if (y === 25) { lg = 477; rg = 477; }
+                            else if (y === 26) { lg = 509; rg = 509; }
+                        }
+                        newData[dstRow + cx] = lg;
+                        newData[dstRow + pad + origW + cx] = rg;
+                    }
+                    continue;
+                }
+                if (mode === 'north_coast' && !isCollision) {
+                    // Hand-tuned clean extension for NORTH COAST (90): calm open water + continuous pink shoreline +
+                    // dense seamless 2x2 teal forest from M90 y=34..35 (ZERO sliced trees, trunks, or empty horizontal bands!)
+                    for (var nx = 0; nx < pad; nx++) {
+                        var nlg = 0, nrg = 0;
+                        if (lname === 'GROUND - I') {
+                            nlg = ly.data[srcRow];
+                            nrg = ly.data[srcRow + origW - 1];
+                        } else if (lname === 'GROUND - II') {
+                            if (y <= 3 || y === 13 || y === 14) {
+                                nlg = ly.data[srcRow + (nx % 2)];
+                                nrg = ly.data[srcRow + origW - 2 + (nx % 2)];
+                            } else if (y === 15 || y === 16) {
+                                // Continuous pink beach sand between shoreline (y=14) and dense teal forest (y=17+)!
+                                nlg = 1366;
+                                nrg = 1366;
+                            } else if (y >= 17) {
+                                nlg = (y % 2 === 0) ? ((nx % 2 === 0) ? 1229 : 1228) : ((nx % 2 === 0) ? 1228 : 1229);
+                                nrg = nlg;
+                            }
+                        } else if (lname === 'GROUND - III') {
+                            if (y >= 17) {
+                                nlg = (y % 2 === 0) ? ((nx % 2 === 0) ? 1229 : 1228) : ((nx % 2 === 0) ? 1228 : 1229);
+                                nrg = nlg;
+                            }
+                        } else if (lname === 'ABOVE ALL - I') {
+                            if (y >= 17) {
+                                nlg = (y % 2 === 0) ? ((nx % 2 === 0) ? 1196 : 1197) : ((nx % 2 === 0) ? 1197 : 1196);
+                                nrg = nlg;
+                            }
+                        }
+                        newData[dstRow + nx] = nlg;
+                        newData[dstRow + pad + origW + nx] = nrg;
+                    }
+                    continue;
                 }
                 // Left pad [0 .. pad - 1]
                 for (var lx = 0; lx < pad; lx++) {
