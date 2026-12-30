@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.2.5 — True 16:9 widescreen (854x480) for OMORI (Steam)
+// v1.2.6 — True 16:9 widescreen (854x480) for OMORI (Steam)
 //=============================================================================
 
 (function() {
@@ -1214,7 +1214,7 @@
         179: 'clamp',        // KITCHEN                26x29 (832px) — clean black side walls
         190: 'clamp_ground', // DEEP WELL ENTRANCE     25x27 (800px) — clamp water+waterfall, skip sparse edge trees!
         211: 'underwater_hwy', // UNDERWATER HIGHWAY   24x50 (768px) — seamless vertical bridge + clean horizontal highway/sand (no dup taxi/corals!)
-        212: 'pillarbox',    // TRENCH                 22x64 (704px) — avoid duplicating purple coral walls
+        212: 'trench',       // TRENCH                 22x64 (704px) — dark ocean edge-to-edge (no black bars, no dup coral walls!)
         309: 'pillarbox',    // SOMETHING BATTLE STAGE 23x19 (736px) — pure black sides
         310: 'smart',        // BASIL'S MEADOW         25x120 (800px)
         311: 'pillarbox',    // PLAYERS LIVING ROOM    20x25 (640px) — avoid cloning floating ceiling fan
@@ -1233,7 +1233,7 @@
         var needW = Math.ceil(TARGET_WIDTH / tw) + 2; // 27 + 2 = 29
         if (origW * tw >= TARGET_WIDTH) return null;
         var pad = Math.ceil((needW - origW) / 2);
-        if (mode === 'smart' || mode === 'repeat2' || mode === 'mirror' || mode === 'church' || mode === 'north_coast' || mode === 'underwater_hwy') {
+        if (mode === 'smart' || mode === 'repeat2' || mode === 'mirror' || mode === 'church' || mode === 'north_coast' || mode === 'underwater_hwy' || mode === 'trench') {
             if (pad % 2 !== 0) pad++; // keep 2-tile trees/patterns phase-aligned!
         }
         var extW = origW + pad * 2;
@@ -1260,9 +1260,27 @@
                 for (var x = 0; x < origW; x++) {
                     newData[dstRow + pad + x] = ly.data[srcRow + x];
                 }
+                if (mode === 'trench' && !isCollision) {
+                    // M212 TRENCH: y=0..16 keeps bubbles + smooth fade gradient (215/247/279) edge-to-edge;
+                    // y>=17 fills pure black abyss (6784) with zero vertical bubble cutout & zero floating cliff ledge (y=43..45)!
+                    for (var tx = 0; tx < pad; tx++) {
+                        var tlg = 0, trg = 0;
+                        if (isBaseGround) {
+                            if (y <= 16) {
+                                tlg = ly.data[srcRow];
+                                trg = ly.data[srcRow + origW - 1];
+                            } else {
+                                tlg = 6784;
+                                trg = 6784;
+                            }
+                        }
+                        newData[dstRow + tx] = tlg;
+                        newData[dstRow + pad + origW + tx] = trg;
+                    }
+                    continue;
+                }
                 if (mode === 'church' && !isCollision) {
                     // Hand-tuned clean extension for CHURCH (40/43/85) matched by layer name (85 has 16 layers):
-                    var churchBushTop = [734, 697, 696, 701];
                     for (var cx = 0; cx < pad; cx++) {
                         var lg = 0, rg = 0;
                         if (lname === 'GROUND - I') {
@@ -1276,6 +1294,12 @@
                             } else if (y === 12) { lg = 393; rg = 393; }
                             else if (y === 24) { lg = 53; rg = 53; }
                             else if (y === 27) { lg = 50; rg = 50; }
+                        } else if (lname === 'ABOVE ALL - I') {
+                            // Extend rounded treetops [75, 76] directly above y=14 [171, 172] — removes flat horizontal cut!
+                            if (y === 13) {
+                                lg = ly.data[srcRow + (cx % 2)];
+                                rg = ly.data[srcRow + (cx % 2)];
+                            }
                         } else if (lname === 'GROUND - V') {
                             if (y === 28) {
                                 // Left col 0 is 734 (full leafy crown); end pad on 699 (exact matching full crown height!) — zero vertical step!
@@ -1370,9 +1394,9 @@
                                 nrg = (nx % 2 === 0) ? 409 : 410;
                             } else if (y === 14) {
                                 // Left col 0 is 410 (right half of rock) -> finish it cleanly with 409 at nx=pad-1;
-                                // Right fills the tree canopy gap seamlessly (1227/1226) under y=13 treetops — ZERO pink horizontal stripe!
+                                // Right sits directly under y=13 ABOVE ALL (1197/1196) -> use exact matching 1229/1228 bottoms!
                                 nlg = (nx === pad - 1) ? 409 : 0;
-                                nrg = (nx % 2 === 0) ? 1227 : 1226;
+                                nrg = (nx % 2 === 0) ? 1229 : 1228;
                             } else if (y >= 15) {
                                 nlg = (y % 2 === 0) ? ((nx % 2 === 0) ? 1229 : 1228) : ((nx % 2 === 0) ? 1228 : 1229);
                                 nrg = nlg;
@@ -1389,8 +1413,8 @@
                                 nrg = (nx % 2 === 0) ? 1197 : 1196;
                             } else if (y === 14) {
                                 nlg = (nx % 2 === 0) ? 1196 : 1197;
-                                // Match right col 19=0/1196 seamlessly starting with 1197!
-                                nrg = (nx % 2 === 0) ? 1197 : 1196;
+                                // Alternate parity with y=13/15 (1197, 1196) to match GROUND - III y=15 (1228, 1229) cleanly!
+                                nrg = (nx % 2 === 0) ? 1196 : 1197;
                             } else if (y === 15) {
                                 nlg = (nx % 2 === 0) ? 1197 : 1196;
                                 nrg = (nx % 2 === 0) ? 1197 : 1196;

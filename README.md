@@ -47,7 +47,7 @@ Instead of stretching 4:3, it expands the rendered viewport horizontally from `6
 
 ## Installation
 1. Install **OneLoader** into your OMORI game directory (`steamapps/common/OMORI/`).
-2. Download `widescreen_16x9-1.2.5.zip` from the [Releases](../../releases) page (or copy the `widescreen_16x9/` folder from this repo) into:
+2. Download `widescreen_16x9-1.2.6.zip` from the [Releases](../../releases) page (or copy the `widescreen_16x9/` folder from this repo) into:
    ```
    OMORI/www/mods/widescreen_16x9/
    ```
