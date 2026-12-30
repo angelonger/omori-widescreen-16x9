@@ -43,7 +43,7 @@ Instead of stretching 4:3, it expands the rendered viewport horizontally from `6
 
 ## Requirements
 - **OMORI** (Steam)
-- **[OneLoader](https://github.com/rphsoftware/OneLoader) v1.5** (or compatible v1 manifest loader)
+- **[OneLoader](https://github.com/rphsoftware/OneLoader) v1.5** (v1.4+ required for automatic `package.json` patching)
 
 ## Installation
 1. Install **OneLoader** into your OMORI game directory (`steamapps/common/OMORI/`).
@@ -52,12 +52,12 @@ Instead of stretching 4:3, it expands the rendered viewport horizontally from `6
    OMORI/www/mods/widescreen_16x9/
    ```
    (Verify `OMORI/www/mods/widescreen_16x9/mod.json` exists directly inside that folder.)
-3. *(Optional)* Change `"width": 640` to `"width": 854` in `OMORI/package.json` and `OMORI/www/package.json` so the initial window starts in 16:9 before boot.
-4. Launch OMORI through Steam. You can toggle the mod anytime under **Options → Mods**.
+3. Launch OMORI through Steam. On the first launch, OneLoader automatically patches `OMORI/package.json` (`"window.width": 854`, backing up the original) and prompts you to restart once so the window starts directly in 16:9 before boot. You can toggle the mod anytime under **Options → Mods**.
+   - *(Note: If you previously edited `OMORI/package.json` manually, revert `"width"` to `640` before launching so OneLoader backs up the original value.)*
 
 ## Uninstallation
 - Disable **Widescreen 16:9 (854x480)** under **Options → Mods**, or delete `OMORI/www/mods/widescreen_16x9/`.
-- If you edited `package.json`, change `"width": 854` back to `"width": 640`.
+- On the next launch, OneLoader automatically restores `OMORI/package.json` from its backup and prompts you to restart once. (If you had manually edited `package.json` before installing, change `"width": 854` back to `"width": 640`.)
 
 ## Notes
 - No copyrighted game assets, encrypted `.OMORI` files, or third-party translations are included in this repository.
