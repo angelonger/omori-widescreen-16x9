@@ -3,7 +3,7 @@
     "id": "widescreen_16x9",
     "name": "Widescreen 16:9 (854x480)",
     "description": "True 16:9 widescreen patch for OMORI (Steam) with zero-shift narrow map extension, centered 4:3 UI/menus/cutscenes/videos/Game Over prompts, fixed battle animations & transitions, Hangman/Quest/Bestiary/minigame centering, 1-2 actor menu centering, and edge-to-edge fullscreen scaling.",
-    "version": "1.2.3",
+    "version": "1.2.4",
     "authors": ["angelonger"],
     "manifestVersion": 1,
     "_flags": [],

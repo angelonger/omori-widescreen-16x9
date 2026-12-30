@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.2.3 — True 16:9 widescreen (854x480) for OMORI (Steam)
+// v1.2.4 — True 16:9 widescreen (854x480) for OMORI (Steam)
 //=============================================================================
 
 (function() {
@@ -1278,16 +1278,16 @@
                             else if (y === 27) { lg = 50; rg = 50; }
                         } else if (lname === 'GROUND - V') {
                             if (y === 28) {
-                                // Left col 0 starts at 734; continue rounded leaves leftward seamlessly without vertical cut!
-                                var bL = [696, 697, 699, 701];
-                                lg = bL[cx % 4];
+                                // Left col 0 is 734 (full leafy crown); end pad on 699 (exact matching full crown height!) — zero vertical step!
+                                var bL = [696, 699, 734, 697, 696, 699];
+                                lg = bL[cx % 6];
                                 // Right col 18..19 are 0 on y=28 -> leave y=28 empty (no stair cliff!), slope smoothly on y=29!
                                 rg = 0;
                             } else if (y === 29) {
                                 lg = 727;
-                                // Right col 18..19 are 699, 702 on y=29 -> continue organic bush top smoothly!
-                                var bR = [701, 699, 697, 696];
-                                rg = bR[cx % 4];
+                                // Right col 19 is 702 (right slope down); rise back up smoothly with 696 -> 699 -> 734 -> 697 -> 696 -> 699!
+                                var bR = [696, 699, 734, 697, 696, 699];
+                                rg = bR[cx % 6];
                             } else if (y >= 30 && y <= 31) {
                                 lg = 727; rg = 727;
                             }
@@ -1302,8 +1302,10 @@
                     continue;
                 }
                 if (mode === 'north_coast' && !isCollision) {
-                    // Hand-tuned clean extension for NORTH COAST (90): calm open water + continuous pink shoreline +
-                    // dense seamless 2x2 teal forest from M90 y=34..35 (ZERO sliced trees, trunks, or empty horizontal bands!)
+                    // Hand-tuned seamless extension for NORTH COAST (90):
+                    //  - y=0..12: phase-locked interlocking 2x2 water rocks (379/380 above, 411/412 ground) + base (441/442, 473/474)
+                    //  - y=13..16: continuous wave shoreline & pink sand transitioning smoothly into rounded teal treetops at y=14+
+                    //  - y=17+: dense seamless 2x2 teal forest matching orig phase exactly
                     for (var nx = 0; nx < pad; nx++) {
                         var nlg = 0, nrg = 0;
                         if (lname === 'GROUND - I') {
@@ -1313,8 +1315,12 @@
                             if (y <= 3 || y === 13 || y === 14) {
                                 nlg = ly.data[srcRow + (nx % 2)];
                                 nrg = ly.data[srcRow + origW - 2 + (nx % 2)];
+                            } else if (y === 10 || y === 11) {
+                                var rbL0 = ly.data[srcRow], rbL1 = ly.data[srcRow + 1];
+                                var rbR0 = ly.data[srcRow + origW - 2], rbR1 = ly.data[srcRow + origW - 1];
+                                nlg = (nx % 2 === 0) ? rbL0 : rbL1;
+                                nrg = (nx % 2 === 0) ? rbR0 : rbR1;
                             } else if (y === 15 || y === 16) {
-                                // Continuous pink beach sand between shoreline (y=14) and dense teal forest (y=17+)!
                                 nlg = 1366;
                                 nrg = 1366;
                             } else if (y >= 17) {
@@ -1322,12 +1328,22 @@
                                 nrg = nlg;
                             }
                         } else if (lname === 'GROUND - III') {
-                            if (y >= 17) {
+                            if (y <= 12) {
+                                // Phase-locked 2x2 rock bottoms matching orig edges (y even: [412,411], y odd: [411,412] on BOTH left & right!)
+                                nlg = (y % 2 === 0) ? ((nx % 2 === 0) ? 412 : 411) : ((nx % 2 === 0) ? 411 : 412);
+                                nrg = nlg;
+                                if (y === 10 || y === 11) { nlg = 0; nrg = 0; }
+                            } else if (y >= 15) {
                                 nlg = (y % 2 === 0) ? ((nx % 2 === 0) ? 1229 : 1228) : ((nx % 2 === 0) ? 1228 : 1229);
                                 nrg = nlg;
                             }
                         } else if (lname === 'ABOVE ALL - I') {
-                            if (y >= 17) {
+                            if (y <= 12) {
+                                // Phase-locked 2x2 rock tops matching orig edges (379/380)!
+                                nlg = (y % 2 === 0) ? ((nx % 2 === 0) ? 379 : 380) : ((nx % 2 === 0) ? 380 : 379);
+                                nrg = (y % 2 === 0) ? ((nx % 2 === 0) ? 379 : 380) : ((nx % 2 === 0) ? 380 : 379);
+                                if (y === 10 || y === 11) { nlg = 0; nrg = 0; }
+                            } else if (y >= 14) {
                                 nlg = (y % 2 === 0) ? ((nx % 2 === 0) ? 1196 : 1197) : ((nx % 2 === 0) ? 1197 : 1196);
                                 nrg = nlg;
                             }
