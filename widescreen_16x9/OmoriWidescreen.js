@@ -1,6 +1,6 @@
 //=============================================================================
 // OmoriWidescreen.js (OneLoader pre_window_onload mod)
-// v1.2.4 — True 16:9 widescreen (854x480) for OMORI (Steam)
+// v1.2.5 — True 16:9 widescreen (854x480) for OMORI (Steam)
 //=============================================================================
 
 (function() {
@@ -1213,7 +1213,7 @@
         178: 'clamp',        // BALLROOM               25x43 (800px)
         179: 'clamp',        // KITCHEN                26x29 (832px) — clean black side walls
         190: 'clamp_ground', // DEEP WELL ENTRANCE     25x27 (800px) — clamp water+waterfall, skip sparse edge trees!
-        211: 'smart',        // UNDERWATER HIGHWAY     24x50 (768px) — seamless vertical streaks
+        211: 'underwater_hwy', // UNDERWATER HIGHWAY   24x50 (768px) — seamless vertical bridge + clean horizontal highway/sand (no dup taxi/corals!)
         212: 'pillarbox',    // TRENCH                 22x64 (704px) — avoid duplicating purple coral walls
         309: 'pillarbox',    // SOMETHING BATTLE STAGE 23x19 (736px) — pure black sides
         310: 'smart',        // BASIL'S MEADOW         25x120 (800px)
@@ -1233,7 +1233,7 @@
         var needW = Math.ceil(TARGET_WIDTH / tw) + 2; // 27 + 2 = 29
         if (origW * tw >= TARGET_WIDTH) return null;
         var pad = Math.ceil((needW - origW) / 2);
-        if (mode === 'smart' || mode === 'repeat2' || mode === 'mirror' || mode === 'church' || mode === 'north_coast') {
+        if (mode === 'smart' || mode === 'repeat2' || mode === 'mirror' || mode === 'church' || mode === 'north_coast' || mode === 'underwater_hwy') {
             if (pad % 2 !== 0) pad++; // keep 2-tile trees/patterns phase-aligned!
         }
         var extW = origW + pad * 2;
@@ -1301,10 +1301,42 @@
                     }
                     continue;
                 }
+                if (mode === 'underwater_hwy' && !isCollision) {
+                    // M211 UNDERWATER HIGHWAY: keep seamless vertical purple bridge on y<=30,
+                    // extend clean road asphalt/curb/lane lines/sand on y>=31 with ZERO duplicated TAXI or sliced corals!
+                    for (var ux = 0; ux < pad; ux++) {
+                        var ulg = 0, urg = 0;
+                        if (y <= 30) {
+                            if (isBaseGround) {
+                                ulg = ly.data[srcRow];
+                                urg = ly.data[srcRow + origW - 1];
+                            } else {
+                                ulg = ly.data[srcRow + (ux % 2)];
+                                urg = ly.data[srcRow + origW - 2 + (ux % 2)];
+                            }
+                        } else {
+                            if (lname === 'GROUND - I') {
+                                ulg = ly.data[srcRow];
+                                urg = ly.data[srcRow + origW - 1];
+                            } else if (lname === 'GROUND - II') {
+                                if ((y >= 31 && y <= 34) || (y >= 39 && y <= 41) || y === 45) {
+                                    ulg = ly.data[srcRow];
+                                    urg = ly.data[srcRow + origW - 1];
+                                }
+                            } else if (lname === 'TILE LAYER 15') {
+                                ulg = ly.data[srcRow];
+                                urg = ly.data[srcRow + origW - 1];
+                            }
+                        }
+                        newData[dstRow + ux] = ulg;
+                        newData[dstRow + pad + origW + ux] = urg;
+                    }
+                    continue;
+                }
                 if (mode === 'north_coast' && !isCollision) {
                     // Hand-tuned seamless extension for NORTH COAST (90):
                     //  - y=0..12: phase-locked interlocking 2x2 water rocks (379/380 above, 411/412 ground) + base (441/442, 473/474)
-                    //  - y=13..16: continuous wave shoreline & pink sand transitioning smoothly into rounded teal treetops at y=14+
+                    //  - y=13..16: continuous wave shoreline, completed edge rock bases (L y=13..14), completed right edge tree (R y=13..15)
                     //  - y=17+: dense seamless 2x2 teal forest matching orig phase exactly
                     for (var nx = 0; nx < pad; nx++) {
                         var nlg = 0, nrg = 0;
@@ -1329,21 +1361,40 @@
                             }
                         } else if (lname === 'GROUND - III') {
                             if (y <= 12) {
-                                // Phase-locked 2x2 rock bottoms matching orig edges (y even: [412,411], y odd: [411,412] on BOTH left & right!)
                                 nlg = (y % 2 === 0) ? ((nx % 2 === 0) ? 412 : 411) : ((nx % 2 === 0) ? 411 : 412);
                                 nrg = nlg;
                                 if (y === 10 || y === 11) { nlg = 0; nrg = 0; }
+                            } else if (y === 13) {
+                                // Finish bottom rock lip cleanly onto the shoreline wave on BOTH sides!
+                                nlg = (nx % 2 === 0) ? 409 : 410;
+                                nrg = (nx % 2 === 0) ? 409 : 410;
+                            } else if (y === 14) {
+                                // Left col 0 is 410 (right half of rock) -> finish it cleanly with 409 at nx=pad-1;
+                                // Right fills the tree canopy gap seamlessly (1227/1226) under y=13 treetops — ZERO pink horizontal stripe!
+                                nlg = (nx === pad - 1) ? 409 : 0;
+                                nrg = (nx % 2 === 0) ? 1227 : 1226;
                             } else if (y >= 15) {
                                 nlg = (y % 2 === 0) ? ((nx % 2 === 0) ? 1229 : 1228) : ((nx % 2 === 0) ? 1228 : 1229);
                                 nrg = nlg;
                             }
                         } else if (lname === 'ABOVE ALL - I') {
                             if (y <= 12) {
-                                // Phase-locked 2x2 rock tops matching orig edges (379/380)!
                                 nlg = (y % 2 === 0) ? ((nx % 2 === 0) ? 379 : 380) : ((nx % 2 === 0) ? 380 : 379);
-                                nrg = (y % 2 === 0) ? ((nx % 2 === 0) ? 379 : 380) : ((nx % 2 === 0) ? 380 : 379);
+                                nrg = nlg;
                                 if (y === 10 || y === 11) { nlg = 0; nrg = 0; }
-                            } else if (y >= 14) {
+                            } else if (y === 13) {
+                                // Left col 0 is 380 (rock top-right) -> complete rock top with 379 at pad-1;
+                                // Right col 19 is 1196 (tree top-left) -> complete tree top with 1197 at nx=0!
+                                nlg = (nx === pad - 1) ? 379 : 0;
+                                nrg = (nx % 2 === 0) ? 1197 : 1196;
+                            } else if (y === 14) {
+                                nlg = (nx % 2 === 0) ? 1196 : 1197;
+                                // Match right col 19=0/1196 seamlessly starting with 1197!
+                                nrg = (nx % 2 === 0) ? 1197 : 1196;
+                            } else if (y === 15) {
+                                nlg = (nx % 2 === 0) ? 1197 : 1196;
+                                nrg = (nx % 2 === 0) ? 1197 : 1196;
+                            } else if (y >= 16) {
                                 nlg = (y % 2 === 0) ? ((nx % 2 === 0) ? 1196 : 1197) : ((nx % 2 === 0) ? 1197 : 1196);
                                 nrg = nlg;
                             }
